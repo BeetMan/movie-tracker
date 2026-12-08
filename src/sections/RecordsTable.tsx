@@ -24,7 +24,7 @@ interface Props {
   onEdit: (r: MovieRecord) => void
   onDelete: (r: MovieRecord) => void
   onDeleteMany: (list: MovieRecord[]) => void
-  onSetRegion: (ids: number[], region: string) => void
+  onSetRegion: (ids: string[], region: string) => void
 }
 
 export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, onSetRegion }: Props) {
@@ -36,7 +36,7 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
   const [sortKey, setSortKey] = useState<SortKey>('date')
   const [sortDesc, setSortDesc] = useState(true)
   const [page, setPage] = useState(1)
-  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [selected, setSelected] = useState<Set<string>>(new Set())
   const [regionInput, setRegionInput] = useState('')
   const [confirmDel, setConfirmDel] = useState(false)
   // 海报缓存（海报墙抓到的结果实时同步过来；未匹配过的影片不显示占位）
@@ -105,7 +105,7 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
   const selectedRecords = useMemo(() => records.filter(r => validSelected.has(r.id)), [records, validSelected])
   const pageAllChecked = slice.length > 0 && slice.every(r => validSelected.has(r.id))
 
-  const toggleOne = (id: number, on: boolean) => {
+  const toggleOne = (id: string, on: boolean) => {
     setSelected(prev => {
       const next = new Set(prev)
       if (on) next.add(id)

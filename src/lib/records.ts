@@ -24,21 +24,49 @@ function num(v: unknown): number | null {
   return null
 }
 
+/** 生成新记录 id（UUID v4）；非安全上下文（如局域网 http 调试）没有 randomUUID 时自己拼 */
+export function newId(): string {
+  const c = globalThis.crypto
+  if (c?.randomUUID) return c.randomUUID()
+  const b = new Uint8Array(16)
+  if (c?.getRandomValues) c.getRandomValues(b)
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256)
+  b[6] = (b[6] & 0x0f) | 0x40
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+/**
+ * 外部数据里的 id：只认非空字符串（新格式的 UUID）。
+ * 旧版的数字 id 只在单台设备内唯一，多设备同步会撞号，一律视为缺失、重新生成。
+ */
+function validId(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  const t = v.trim()
+  return t && t.length <= 64 ? t : null
+}
+
+function timestamp(v: unknown): number {
+  const n = num(v)
+  return n !== null && n >= 0 ? Math.floor(n) : 0
+}
+
 /**
  * 把一条来路不明的数据清洗成合法 MovieRecord；片名为空的返回 null（丢弃）。
  * 缺失字段补默认值，类型不对的尽量转换（如字符串票价、数字座位），保证渲染层不会因脏数据崩溃。
+ * 没有合法 id 的生成新 UUID；没有修改时间的记为 0（同步时让位于任何有时间的版本）。
  */
-export function sanitizeRecord(raw: unknown, fallbackId: number): MovieRecord | null {
+export function sanitizeRecord(raw: unknown): MovieRecord | null {
   if (typeof raw !== 'object' || raw === null) return null
   const r = raw as Record<string, unknown>
   const title = str(r.title)
   if (!title) return null
   const date = normalizeDate(str(r.date))
   const currency = str(r.currency).toUpperCase()
-  const id = num(r.id)
   const year = num(r.year)
   return {
-    id: id !== null && Number.isInteger(id) && id > 0 ? id : fallbackId,
+    id: validId(r.id) ?? newId(),
     title,
     date,
     format: str(r.format),
@@ -51,52 +79,161 @@ export function sanitizeRecord(raw: unknown, fallbackId: number): MovieRecord | 
     special: strOrNull(r.special),
     region: str(r.region),
     year: year !== null && Number.isInteger(year) ? year : deriveYear(date),
+    updatedAt: timestamp(r.updatedAt),
   }
 }
 
 /**
- * 清洗一整个数组：丢弃无效条目，重复或缺失的 id 重新编号。
+ * 清洗一整个数组：丢弃无效条目，重复的 id 重新生成。
  * 不是数组时抛错。
  */
 export function sanitizeRecords(raw: unknown): { records: MovieRecord[]; dropped: number } {
   if (!Array.isArray(raw)) throw new Error('NOT_ARRAY')
   const records: MovieRecord[] = []
-  const used = new Set<number>()
+  const used = new Set<string>()
   let dropped = 0
   for (const item of raw) {
-    const r = sanitizeRecord(item, 0)
+    const r = sanitizeRecord(item)
     if (!r) { dropped += 1; continue }
-    records.push(r)
-  }
-  let maxId = Math.max(0, ...records.map(r => r.id))
-  for (const r of records) {
-    if (r.id === 0 || used.has(r.id)) r.id = ++maxId
+    if (used.has(r.id)) r.id = newId()
     used.add(r.id)
+    records.push(r)
   }
   return { records, dropped }
 }
 
+/** 删除标记：记录被删除后保留 id 与删除时间，同步时用来把删除传播到其他设备 */
+export interface Tombstone {
+  id: string
+  deletedAt: number
+}
+
 /**
- * 解析 localStorage 里的记录。
- * 返回 null 表示「没有存过 / 已损坏」，应回退到内置数据；空数组是合法状态（用户删光了）。
+ * 数据快照：本地存储（movie-db-v2）与同步文件共用的格式。
+ * 手动导出的 JSON 备份仍是纯记录数组，保证旧版本也能导入。
  */
-export function parseStored(raw: string | null): MovieRecord[] | null {
+export interface Snapshot {
+  schema: number
+  records: MovieRecord[]
+  tombstones: Tombstone[]
+}
+
+/** 当前快照格式版本；读到更高版本说明是新版客户端写的，旧客户端应只读不写 */
+export const SCHEMA_VERSION = 2
+
+export class SchemaTooNewError extends Error {
+  readonly schema: number
+  constructor(schema: number) {
+    super('SCHEMA_TOO_NEW')
+    this.schema = schema
+  }
+}
+
+function sanitizeTombstones(raw: unknown, liveIds: Set<string>): Tombstone[] {
+  if (!Array.isArray(raw)) return []
+  const byId = new Map<string, number>()
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue
+    const t = item as Record<string, unknown>
+    const id = validId(t.id)
+    if (!id || liveIds.has(id)) continue
+    byId.set(id, Math.max(byId.get(id) ?? 0, timestamp(t.deletedAt)))
+  }
+  return [...byId].map(([id, deletedAt]) => ({ id, deletedAt }))
+}
+
+/**
+ * 解析快照：接受 v2 格式 `{ schema, records, tombstones }`，也接受旧版的纯记录数组（迁移）。
+ * 格式不对抛 NOT_SNAPSHOT；版本比本程序新抛 SchemaTooNewError。
+ */
+export function parseSnapshot(raw: unknown): Snapshot {
+  if (Array.isArray(raw)) return { schema: SCHEMA_VERSION, records: sanitizeRecords(raw).records, tombstones: [] }
+  const records = sanitizeRecords(snapshotRecords(raw)).records
+  const tombstones = sanitizeTombstones((raw as Record<string, unknown>).tombstones, new Set(records.map(r => r.id)))
+  return { schema: SCHEMA_VERSION, records, tombstones }
+}
+
+/** 从快照文件里取出原始记录数组（不清洗），版本过新抛 SchemaTooNewError，不是快照抛 NOT_SNAPSHOT */
+export function snapshotRecords(raw: unknown): unknown[] {
+  if (typeof raw !== 'object' || raw === null) throw new Error('NOT_SNAPSHOT')
+  const o = raw as Record<string, unknown>
+  const schema = num(o.schema)
+  if (schema === null || !Array.isArray(o.records)) throw new Error('NOT_SNAPSHOT')
+  if (schema > SCHEMA_VERSION) throw new SchemaTooNewError(schema)
+  return o.records
+}
+
+/**
+ * 解析 localStorage 里的快照（v2 对象，或旧版 v1 纯数组）。
+ * 返回 null 表示「没有存过 / 已损坏 / 版本过新」，由调用方决定回退；空记录是合法状态（用户删光了）。
+ */
+export function parseStored(raw: string | null): Snapshot | null {
   if (raw === null) return null
   try {
-    return sanitizeRecords(JSON.parse(raw)).records
+    return parseSnapshot(JSON.parse(raw))
   } catch {
     return null
   }
 }
 
 /**
+ * 记录一次修改：对比修改前后的记录列表，
+ * - 新出现或内容对象变了的记录，修改时间记为 now；
+ * - 消失的记录写入删除标记；
+ * - 重新出现的记录（撤销删除）去掉它的删除标记。
+ * 各个增删改操作只管产出新列表，时间戳与删除标记统一在这里维护。
+ */
+export function stampChanges(prev: Snapshot, next: MovieRecord[], now: number): Snapshot {
+  const before = new Map(prev.records.map(r => [r.id, r]))
+  const nextIds = new Set(next.map(r => r.id))
+  const records = next.map(r => (before.get(r.id) === r ? r : { ...r, updatedAt: now }))
+  const tombstones = prev.tombstones.filter(t => !nextIds.has(t.id))
+  for (const r of prev.records) {
+    if (!nextIds.has(r.id)) tombstones.push({ id: r.id, deletedAt: now })
+  }
+  return { schema: SCHEMA_VERSION, records, tombstones }
+}
+
+/** 两个版本谁胜出：修改时间新的胜；时间相同时按内容比较，保证各设备合并结果一致 */
+function newer(a: MovieRecord, b: MovieRecord): MovieRecord {
+  if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? a : b
+  return JSON.stringify(a) >= JSON.stringify(b) ? a : b
+}
+
+/**
+ * 合并两份快照（同步用，满足交换律，各设备合并结果一致）：
+ * 同一 id 取修改时间最新的版本；删除时间不早于修改时间的视为已删除。
+ */
+export function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
+  const recs = new Map<string, MovieRecord>()
+  for (const r of [...a.records, ...b.records]) {
+    const cur = recs.get(r.id)
+    recs.set(r.id, cur ? newer(cur, r) : r)
+  }
+  const dead = new Map<string, number>()
+  for (const t of [...a.tombstones, ...b.tombstones]) {
+    dead.set(t.id, Math.max(dead.get(t.id) ?? 0, t.deletedAt))
+  }
+  const records: MovieRecord[] = []
+  for (const r of recs.values()) {
+    const d = dead.get(r.id)
+    if (d !== undefined && d >= r.updatedAt) continue
+    dead.delete(r.id)
+    records.push(r)
+  }
+  const tombstones = [...dead].map(([id, deletedAt]) => ({ id, deletedAt }))
+  return { schema: SCHEMA_VERSION, records, tombstones }
+}
+
+/**
  * 合并导入：把 list 补充进 records，按「片名+日期+影院+座位」去重。
- * 座位一致或任一方座位为空（信息不全不敢放行）即视为重复；id 续编，地区沿用学习结果。
+ * 座位一致或任一方座位为空（信息不全不敢放行）即视为重复；
+ * 新增记录保留文件里的 id（与现有记录撞 id 时重新生成），地区沿用学习结果。
  */
 export function mergeInto(records: MovieRecord[], list: MovieRecord[]) {
   const seen = records.map(r => ({ base: dedupBase(r), seat: normSeat(r.seat) }))
   const regionMap = learnRegionMap(records)
-  let maxId = Math.max(0, ...records.map(r => r.id))
+  const used = new Set(records.map(r => r.id))
   const merged = [...records]
   let added = 0
   let skipped = 0
@@ -109,16 +246,18 @@ export function mergeInto(records: MovieRecord[], list: MovieRecord[]) {
     }
     seen.push({ base, seat })
     const region = r.region || regionMap.get(r.cinema) || ''
-    merged.push({ ...r, id: ++maxId, region })
+    const id = used.has(r.id) ? newId() : r.id
+    used.add(id)
+    merged.push({ ...r, id, region })
     added += 1
   }
   return { merged, added, skipped }
 }
 
-/** 整体替换：id 从 1 重新编号，缺地区的按文件内数据学习补全 */
+/** 整体替换：保留文件里的 id（sanitizeRecords 已去重），缺地区的按文件内数据学习补全 */
 export function replaceWith(list: MovieRecord[]): MovieRecord[] {
   const map = learnRegionMap(list)
-  return list.map((r, i) => ({ ...r, id: i + 1, region: r.region || map.get(r.cinema) || '' }))
+  return list.map(r => ({ ...r, region: r.region || map.get(r.cinema) || '' }))
 }
 
 export type SortKey = 'date' | 'price' | 'title'

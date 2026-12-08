@@ -1,5 +1,6 @@
 export interface MovieRecord {
-  id: number
+  /** 全局唯一 id（UUID）；多设备同步按它对齐记录 */
+  id: string
   title: string
   date: string // YYYY.MM.DD，未知日可用 ?
   format: string
@@ -13,6 +14,8 @@ export interface MovieRecord {
   special: string | null
   region: string
   year: number
+  /** 最后修改时间（毫秒时间戳），同步冲突时新的覆盖旧的；旧数据迁移来的为 0 */
+  updatedAt: number
 }
 
 /** 把 YYYY.M.D 归一化成 YYYY.MM.DD（补零）；含 ? 或无法解析的原样返回 */
@@ -76,7 +79,7 @@ export function approxCny(price: number | null | undefined, currency?: string | 
   return price * (APPROX_CNY_RATE[currency || 'CNY'] ?? 1)
 }
 
-export type MovieDraft = Omit<MovieRecord, 'id' | 'year'>
+export type MovieDraft = Omit<MovieRecord, 'id' | 'year' | 'updatedAt'>
 
 /**
  * 从现有数据学习「影院 → 地区」的对应关系（取每家影院最常见的地区），

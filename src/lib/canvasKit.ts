@@ -57,6 +57,16 @@ export function pill(ctx: CanvasRenderingContext2D, x: number, y: number, text: 
   return x + w
 }
 
+/** 把记录 id（UUID 字符串）散列成稳定的 8 位票号，用作条码种子与卡片编号 */
+export function ticketNumber(id: string): number {
+  let h = 2166136261
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return (h >>> 0) % 100000000
+}
+
 /** 由种子生成伪随机条码（视觉装饰，不可扫） */
 export function drawBarcode(ctx: CanvasRenderingContext2D, seed: number, x: number, y: number, w: number, h: number) {
   let s = seed * 2654435761 >>> 0

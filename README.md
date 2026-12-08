@@ -74,7 +74,9 @@ public/
 
 ## 数据说明
 
-- 运行时数据存 localStorage（key：`movie-db-v1`），读取优先级：localStorage > 内置 `movies.json`
+- 运行时数据存 localStorage（key：`movie-db-v2`），格式为快照 `{ schema, records, tombstones }`：每条记录有 UUID `id` 与修改时间 `updatedAt`，删除的记录留下删除标记，为多设备同步做准备
+- 旧版 `movie-db-v1`（纯数组、数字 id）在首次加载时自动迁移到 v2，v1 原样保留不删；读取优先级：v2 > v1 > 内置 `movies.json`
+- 「导出 JSON」仍是纯记录数组（不含删除标记），旧版本也能导入（旧版会重新编号 id）
 - 建议定期通过「导出 JSON」备份；清除浏览器数据会导致记录丢失
 - 迁移设备：旧设备导出 JSON + 设置备份 → 新设备分别导入，海报匹配结果也一并带走
 

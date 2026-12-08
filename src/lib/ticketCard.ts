@@ -7,7 +7,7 @@ import type { MovieRecord } from '@/types/movie'
 import { formatCategory, brandColor, formatPrice } from '@/types/movie'
 import {
   AMBER, BG, FG, MUTED, FONT,
-  roundedRect, dashedVLine, dashedHLine, pill, drawBarcode, drawLetterSpaced, loadImage, drawCoverImage, ellipsis,
+  roundedRect, dashedVLine, dashedHLine, pill, drawBarcode, ticketNumber, drawLetterSpaced, loadImage, drawCoverImage, ellipsis,
 } from '@/lib/canvasKit'
 
 const W = 1200
@@ -87,10 +87,11 @@ export async function renderTicketCard(record: MovieRecord, posterPath?: string 
 
   // 底部：条码 + 编号 + 备注
   dashedHLine(ctx, contentX, 530, rightEdge)
-  drawBarcode(ctx, record.id, contentX, 552, 220, 44)
+  const no = ticketNumber(record.id)
+  drawBarcode(ctx, no, contentX, 552, 220, 44)
   ctx.font = `500 20px ${FONT}`
   ctx.fillStyle = MUTED
-  ctx.fillText(`NO.${String(record.id).padStart(4, '0')}`, contentX + 240, 584)
+  ctx.fillText(`NO.${String(no).padStart(8, '0')}`, contentX + 240, 584)
   if (record.note) {
     ctx.textAlign = 'right'
     ctx.fillStyle = AMBER

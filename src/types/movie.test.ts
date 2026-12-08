@@ -6,8 +6,8 @@ import {
 import type { MovieRecord } from '@/types/movie'
 
 const rec = (over: Partial<MovieRecord>): MovieRecord => ({
-  id: 1, title: '片名', date: '2026.01.01', format: '2D', cinema: '', hall: '',
-  seat: '', price: null, note: null, special: null, region: '', year: 2026, ...over,
+  id: '1', title: '片名', date: '2026.01.01', format: '2D', cinema: '', hall: '',
+  seat: '', price: null, note: null, special: null, region: '', year: 2026, updatedAt: 0, ...over,
 })
 
 describe('normalizeDate', () => {
@@ -83,9 +83,9 @@ describe('learnRegionMap（影院→地区学习）', () => {
   it('取每家影院出现次数最多的地区', () => {
     const list = [
       rec({ cinema: '万达影城A', region: '北京' }),
-      rec({ id: 2, cinema: '万达影城A', region: '北京' }),
-      rec({ id: 3, cinema: '万达影城A', region: '上海' }),
-      rec({ id: 4, cinema: '百丽宫', region: '上海' }),
+      rec({ id: '2', cinema: '万达影城A', region: '北京' }),
+      rec({ id: '3', cinema: '万达影城A', region: '上海' }),
+      rec({ id: '4', cinema: '百丽宫', region: '上海' }),
     ]
     const map = learnRegionMap(list)
     expect(map.get('万达影城A')).toBe('北京')

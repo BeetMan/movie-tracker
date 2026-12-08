@@ -27,7 +27,7 @@ function SectionFallback() {
 }
 import type { MovieRecord, MovieDraft } from '@/types/movie'
 import { listRegions, normalizeDate } from '@/types/movie'
-import { sanitizeRecords } from '@/lib/records'
+import { SchemaTooNewError, sanitizeRecords, snapshotRecords } from '@/lib/records'
 import { version } from '../../package.json'
 
 export default function Home() {
@@ -123,7 +123,7 @@ export default function Home() {
     })
   }
 
-  const handleSetRegion = (ids: number[], region: string) => {
+  const handleSetRegion = (ids: string[], region: string) => {
     setRegionFor(ids, region)
     toast.success(`已将 ${ids.length} 条记录的地区改为「${region}」`)
   }
@@ -155,12 +155,16 @@ export default function Home() {
     const reader = new FileReader()
     reader.onload = () => {
       try {
-        const { records: list, dropped } = sanitizeRecords(JSON.parse(String(reader.result)))
+        const data = JSON.parse(String(reader.result))
+        // 也接受同步 / 存储用的快照文件，只取其中的有效记录（删除标记不参与手动导入）
+        const { records: list, dropped } = sanitizeRecords(Array.isArray(data) ? data : snapshotRecords(data))
         if (list.length === 0) throw new Error()
         if (dropped > 0) toast.warning(`文件中有 ${dropped} 条记录缺少片名或格式不对，已忽略`)
         setImportList(list)
-      } catch {
-        toast.error('导入失败：请使用本站导出的 JSON 文件')
+      } catch (err) {
+        toast.error(err instanceof SchemaTooNewError
+          ? '导入失败：这个文件来自更新版本的应用，请先刷新页面升级'
+          : '导入失败：请使用本站导出的 JSON 文件')
       }
     }
     reader.readAsText(file)

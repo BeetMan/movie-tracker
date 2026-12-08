@@ -1,7 +1,7 @@
 import { Component, type ReactNode } from 'react'
 import { TriangleAlert, RefreshCw, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { STORAGE_KEY } from '@/hooks/useMovies'
+import { readStoredRecords } from '@/hooks/useMovies'
 import { downloadFile, todayStamp } from '@/lib/download'
 
 interface Props {
@@ -28,9 +28,10 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   private exportData = () => {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return
-    downloadFile(new Blob([raw], { type: 'application/json' }), `观影数据库_紧急备份_${todayStamp()}.json`)
+    // 导出成和「导出 JSON」相同的纯数组格式，新旧版本都能直接导入
+    const list = readStoredRecords()
+    if (!list) return
+    downloadFile(new Blob([JSON.stringify(list, null, 1)], { type: 'application/json' }), `观影数据库_紧急备份_${todayStamp()}.json`)
   }
 
   render() {
@@ -38,7 +39,7 @@ export default class ErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children
 
     const hasData = (() => {
-      try { return !!localStorage.getItem(STORAGE_KEY) } catch { return false }
+      try { return !!readStoredRecords()?.length } catch { return false }
     })()
 
     return (
