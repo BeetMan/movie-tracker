@@ -1,0 +1,103 @@
+/**
+ * WebDAV 传输层：把「怎么把请求发到 WebDAV 服务器」从同步逻辑里剥出来，
+ * 各平台一个实现（合并逻辑共用，见 webdav.ts）：
+ * - 网页版：经同源 /dav-proxy 中转（浏览器直连不了 WebDAV，服务端不发 CORS 头）
+ * - Capacitor 原生壳（手机/平板 App）：CapacitorHttp 用原生网络栈直连，没有 CORS 限制
+ *
+ * 传输内容只有同步用的加密信封（纯 ASCII JSON），所以按文本传递即可，无需二进制。
+ */
+import { Capacitor, CapacitorHttp } from '@capacitor/core'
+import { utf8ToB64, b64ToUtf8 } from '@/lib/syncCrypto'
+
+export interface DavTransportRequest {
+  method: string
+  url: string
+  auth: string
+  bodyText?: string
+}
+
+export interface DavTransportResponse {
+  status: number
+  bodyText: string
+}
+
+export interface DavTransport {
+  request(req: DavTransportRequest): Promise<DavTransportResponse>
+}
+
+/** 是否在 Capacitor 原生壳里（运行时检测；网页版为 false） */
+export function isNativeShell(): boolean {
+  try {
+    return Capacitor.isNativePlatform()
+  } catch {
+    return false
+  }
+}
+
+/** 代理入口：与本页同源同目录（/movie/ 部署时就是 /movie/dav-proxy） */
+export function proxyUrl(): string {
+  return new URL('dav-proxy', window.location.href).toString()
+}
+
+/** 网页版：/dav-proxy 中转。代理协议是 base64 JSON，文本在这里进出处做编解码 */
+export const proxyTransport: DavTransport = {
+  async request({ method, url, auth, bodyText }) {
+    let res: Response
+    try {
+      res = await fetch(proxyUrl(), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          url,
+          method,
+          auth,
+          body: bodyText === undefined ? undefined : utf8ToB64(bodyText),
+        }),
+      })
+    } catch {
+      throw new Error('无法连接同步代理，请检查网络')
+    }
+    let payload: { status?: number; body?: string }
+    try {
+      if (!res.headers.get('content-type')?.includes('application/json')) throw new Error()
+      payload = await res.json()
+    } catch {
+      throw new Error('同步代理返回异常：当前部署可能未启用同步（需要在 wrangler.toml 配置 WEBDAV_HOSTS）')
+    }
+    if (typeof payload.status !== 'number' || typeof payload.body !== 'string') {
+      throw new Error('同步代理返回异常')
+    }
+    return { status: payload.status, bodyText: payload.body ? b64ToUtf8(payload.body) : '' }
+  },
+}
+
+/** 原生壳：CapacitorHttp 直连 WebDAV，不经过任何中转 */
+export const nativeTransport: DavTransport = {
+  async request({ method, url, auth, bodyText }) {
+    const headers: Record<string, string> = { authorization: auth }
+    if (bodyText !== undefined) headers['content-type'] = 'application/octet-stream'
+    let res
+    try {
+      res = await CapacitorHttp.request({
+        method,
+        url,
+        headers,
+        data: bodyText,
+        responseType: 'text',
+      })
+    } catch (err) {
+      // 原生层对非 2xx 也可能 reject（视版本），尽量从错误里取响应；取不到按网络错误
+      const e = err as { status?: number; data?: unknown }
+      if (typeof e?.status === 'number') {
+        return { status: e.status, bodyText: typeof e.data === 'string' ? e.data : '' }
+      }
+      throw new Error('无法连接 WebDAV 服务器，请检查地址与网络')
+    }
+    return { status: res.status, bodyText: typeof res.data === 'string' ? res.data : '' }
+  },
+}
+
+/** 当前平台该用的传输实现 */
+export function getDavTransport(): DavTransport {
+  return isNativeShell() ? nativeTransport : proxyTransport
+}

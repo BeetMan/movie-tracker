@@ -66,6 +66,7 @@ src/
 │   ├── ocr.ts              # 本地 OCR 票根识别（tesseract.js，全自托管）
 │   ├── tmdb.ts             # TMDB 海报匹配 + 可订阅的本地缓存 store
 │   ├── webdav.ts           # WebDAV 同步客户端：下载 → 合并 → 上传加密快照
+│   ├── davTransport.ts     # 同步传输层：网页走 /dav-proxy 代理，原生壳直连
 │   ├── syncCrypto.ts       # 同步加密：PBKDF2 派生密钥 + AES-GCM
 │   ├── settings.ts         # 设置导出/导入
 │   └── stats.ts            # 统计聚合函数
@@ -77,6 +78,8 @@ src/
 public/
 ├── tess/                   # 自托管 OCR 引擎（worker + WASM 核心）
 └── tessdata/               # 中英文语言包
+ios/  android/              # Capacitor 原生工程（Xcode / Android Studio 打开）
+capacitor.config.ts         # 手机版外壳配置（appId、webDir=dist）
 ```
 
 ## 数据说明
@@ -88,6 +91,20 @@ public/
 - 注意：「恢复演示数据」只影响当前设备，不含删除标记——同步后其他设备上的记录会合并回来。想清空所有设备请用批量删除
 - 建议定期通过「导出 JSON」备份；清除浏览器数据会导致记录丢失
 - 迁移设备：旧设备导出 JSON + 设置备份 → 新设备分别导入，海报匹配结果也一并带走
+
+## 手机版（iOS / Android）
+
+手机版用 [Capacitor](https://capacitorjs.com) 把同一套前端包进原生壳，代码复用率约 95%。数据仍在本地（WebView 的 localStorage），与网页版同一格式；同步走 CapacitorHttp **原生直连 WebDAV**——原生网络栈没有浏览器 CORS 限制，不需要任何代理。
+
+```bash
+npm run build && npx cap sync   # 构建前端并拷入 ios/android 工程（或 npm run cap:sync）
+npx cap open ios                # 打开 Xcode（需 macOS + Xcode）
+npx cap open android            # 打开 Android Studio
+```
+
+同步层是平台无关的：`webdav.ts` 的合并逻辑共用，传输层按平台切换（`davTransport.ts`）——网页版走 `/dav-proxy` 代理，原生壳直连。在 App 里同步功能始终可用，不依赖 `WEBDAV_HOSTS` 配置。
+
+注意：WebDAV 地址需用 HTTPS（iOS ATS / Android 默认都禁明文 HTTP）。
 
 ## 部署
 
