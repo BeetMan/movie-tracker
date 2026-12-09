@@ -6,7 +6,7 @@
 
 个人影院观影记录管理应用。记录每一场电影：片名、日期、影院、影厅、座位、票价（多币种）、制式（IMAX / 杜比视界 / CINITY / 中国巨幕 / 4DX 等），并生成观影统计图表。支持票根截图识别自动填表、TMDB 海报墙。
 
-纯前端，无后端，观影记录保存在浏览器 localStorage，不上传任何服务器。页面引入了 [vibecafe.ai](https://vibecafe.ai) 的第三方访问统计脚本（见 `index.html`），会向其服务器发送页面访问数据；自行部署时可直接删除该 `<script>`。
+纯前端，无后端，观影记录保存在浏览器 localStorage，默认不上传任何服务器（可选的 WebDAV 同步为端到端加密，见下）。页面引入了 [vibecafe.ai](https://vibecafe.ai) 的第三方访问统计脚本（见 `index.html`），会向其服务器发送页面访问数据；自行部署时可直接删除该 `<script>`。
 
 **在线体验**：<https://beetya.ng/movie/>（内置 185 条演示数据，打开即用）
 
@@ -25,10 +25,15 @@
   - **AI 模式**：浏览器直连视觉大模型（OpenAI 兼容格式），支持 **Moonshot（Kimi）/ DeepSeek** 两家服务方，Key 与模型各自独立存储；自动适配锁死 `temperature=1` 的新模型
   - **本地 OCR**：tesseract.js 纯浏览器端离线识别，引擎 / WASM / 中英文语言包全部自托管（`public/tess`、`public/tessdata`），不依赖 CDN
   - 识别完成后 toast 列出自动填了哪些字段
+- **多设备同步**（WebDAV，端到端加密，可选）：
+  - 自备 WebDAV（坚果云 / Nextcloud / NAS 等），无需注册任何账号；同步内容只有一个加密快照文件
+  - 数据在本地用加密口令经 PBKDF2 + AES-GCM 加密后才上传，网盘与中转服务器都看不到明文；口令只存在浏览器
+  - 手动「立即同步」或「编辑后自动同步」；多设备按修改时间自动合并，删除会同步传播，冲突时新的覆盖旧的
+  - 需要 Cloudflare Worker 部署并配置 `WEBDAV_HOSTS` 白名单（见「部署」）；纯静态托管与演示站不提供同步
 - **数据安全**：
   - JSON / CSV 导出备份；导入可选「合并」（按 片名+日期+影院+座位 去重）或「整体替换」
-  - 设置备份：识别方式、各服务方 Key / 模型、主题、海报匹配缓存一键导出/导入
-  - 超过 30 天未导出时显示备份提醒横幅
+  - 设置备份：识别方式、各服务方 Key / 模型、主题、海报匹配缓存、同步配置一键导出/导入
+  - 超过 30 天未导出时显示备份提醒横幅（成功的同步也算一次备份）
   - 全局错误边界兜底，崩溃页面也可一键导出数据
 - **多币种票价**：CNY / HKD / MOP / TWD / USD / EUR / JPY / KRW，统计时分币种汇总
 - **深 / 浅双主题**：手动切换，写入 localStorage，首屏无闪烁
@@ -60,6 +65,8 @@ src/
 │   ├── vision.ts           # AI 票根识别（服务方注册表：Moonshot / DeepSeek）
 │   ├── ocr.ts              # 本地 OCR 票根识别（tesseract.js，全自托管）
 │   ├── tmdb.ts             # TMDB 海报匹配 + 可订阅的本地缓存 store
+│   ├── webdav.ts           # WebDAV 同步客户端：下载 → 合并 → 上传加密快照
+│   ├── syncCrypto.ts       # 同步加密：PBKDF2 派生密钥 + AES-GCM
 │   ├── settings.ts         # 设置导出/导入
 │   └── stats.ts            # 统计聚合函数
 ├── sections/               # 记录表格 / 表单 / 统计 / 海报墙 / 设置
@@ -74,9 +81,11 @@ public/
 
 ## 数据说明
 
-- 运行时数据存 localStorage（key：`movie-db-v2`），格式为快照 `{ schema, records, tombstones }`：每条记录有 UUID `id` 与修改时间 `updatedAt`，删除的记录留下删除标记，为多设备同步做准备
+- 运行时数据存 localStorage（key：`movie-db-v2`），格式为快照 `{ schema, records, tombstones }`：每条记录有 UUID `id` 与修改时间 `updatedAt`，删除的记录留下删除标记（tombstone），多设备同步靠它们做合并与删除传播
 - 旧版 `movie-db-v1`（纯数组、数字 id）在首次加载时自动迁移到 v2，v1 原样保留不删；读取优先级：v2 > v1 > 内置 `movies.json`
 - 「导出 JSON」仍是纯记录数组（不含删除标记），旧版本也能导入（旧版会重新编号 id）
+- 同步原理：远端（你的 WebDAV）只存一个加密快照 `movie-tracker/snapshot.json.enc`，每次同步下载后与本地按「同 id 取最新、删除时间晚于修改时间视为已删」合并，再上传合并结果，各设备自然收敛。自动同步在启动时与编辑后触发，不实时轮询
+- 注意：「恢复演示数据」只影响当前设备，不含删除标记——同步后其他设备上的记录会合并回来。想清空所有设备请用批量删除
 - 建议定期通过「导出 JSON」备份；清除浏览器数据会导致记录丢失
 - 迁移设备：旧设备导出 JSON + 设置备份 → 新设备分别导入，海报匹配结果也一并带走
 
@@ -101,6 +110,18 @@ npx wrangler deploy                      # 首次会引导 OAuth 登录
 ```
 
 原理：`worker.js` 是一个通用的子路径前缀剥离器（从 `BASE_PATH` 读取），配合静态资产 Worker 把应用挂到已有站点的子路径下，不影响域名上其他内容。注意 `routes` 是 TOML 顶层字段，必须写在 `[assets]` 表之前。
+
+#### 启用 WebDAV 同步（可选）
+
+浏览器无法直连 WebDAV 服务器（对方不发 CORS 头），同步请求由你自己的 Worker 经 `/dav-proxy` 同源中转。在 `wrangler.toml` 的 `[vars]` 里配置你用的 WebDAV 服务 host 白名单：
+
+```toml
+WEBDAV_HOSTS = "dav.jianguoyun.com"   # 多个用逗号分隔；非默认端口要带上，如 nas.example.com:5006
+```
+
+然后重新 `npx wrangler deploy`。配置后打开「设置」会出现「多设备同步」区域，填入 WebDAV 地址、用户名、应用密码与加密口令即可。**只在你自用的部署上配置白名单**：公开访问的站点配置后任何人都能借你的 Worker 跳板请求这些 host。代理只放行白名单内的 host、仅 HTTPS、仅 WebDAV 用的几个方法、不跟随重定向。
+
+开发环境本地调试：`WEBDAV_HOSTS=localhost:8787 npm run dev`（vite 中间件与 Worker 共用同一份代理逻辑 `davProxy.js`）。
 
 ## License
 

@@ -12,8 +12,13 @@ routes = [
 ]
 
 # 子路径前缀（不带尾斜杠），需与 routes 和构建 base 一致
+# WEBDAV_HOSTS：WebDAV 同步代理的目标 host 白名单（逗号分隔，含非默认端口）。
+#   不配或留空则同步功能不可用（设置里不出现），公开访问的站点务必不要配——
+#   否则你的 Worker 会被当成公开跳板。只在自用的部署上配置自己用的 WebDAV 服务，
+#   例如 WEBDAV_HOSTS = "dav.jianguoyun.com"
 [vars]
 BASE_PATH = "/movie"
+# WEBDAV_HOSTS = "dav.jianguoyun.com"
 
 [assets]
 directory = "./dist-cf"

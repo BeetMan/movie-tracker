@@ -3,8 +3,9 @@ import { toast } from 'sonner'
 import baseData from '@/data/movies.json'
 import type { MovieRecord, MovieDraft } from '@/types/movie'
 import { learnRegionMap } from '@/types/movie'
-import { SCHEMA_VERSION, deriveYear, mergeInto, newId, parseStored, replaceWith, sanitizeRecords, stampChanges } from '@/lib/records'
+import { SCHEMA_VERSION, deriveYear, mergeInto, mergeSnapshots, newId, parseStored, replaceWith, sanitizeRecords, snapshotKey, stampChanges } from '@/lib/records'
 import type { Snapshot } from '@/lib/records'
+import { LAST_SYNC_KEY, loadSyncConfig, syncNow as davSyncNow } from '@/lib/webdav'
 import { downloadFile, todayStamp } from '@/lib/download'
 
 /**
@@ -22,6 +23,8 @@ const base: MovieRecord[] = sanitizeRecords(
   (baseData as Array<Record<string, unknown>>).map(r => ({ ...r, id: `demo-${r.id}` }))
 ).records
 const BASE_SNAPSHOT: Snapshot = { schema: SCHEMA_VERSION, records: base, tombstones: [] }
+/** 空快照：演示数据不参与同步（配合同步的设备上 demo 会被远端真实数据自然取代） */
+const EMPTY_SNAPSHOT: Snapshot = { schema: SCHEMA_VERSION, records: [], tombstones: [] }
 
 export function loadSnapshot(): Snapshot {
   try {
@@ -63,6 +66,72 @@ export function useMovies() {
       return next === prev.records ? prev : stampChanges(prev, next, Date.now())
     })
   }, [])
+
+  // ---- WebDAV 同步 ----
+  // 脏状态判断靠 snapshotKey 内容指纹：同步应用的合并结果指纹与上传内容一致，
+  // 不会因对象身份变化而反复触发同步；同步期间的并发编辑因指纹不同会再触发一轮
+  const dbRef = useRef(db)
+  dbRef.current = db
+  const syncInFlight = useRef(false)
+  const lastSyncedKey = useRef<string | null>(null)
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [syncing, setSyncing] = useState(false)
+
+  /** 同步输入：演示数据视为空（新设备配置同步后，远端数据合并进来自然取代 demo） */
+  const syncInputOf = useCallback((snap: Snapshot) => (snap === BASE_SNAPSHOT ? EMPTY_SNAPSHOT : snap), [])
+
+  /** 应用合并结果：与当前本地再合并一次，保住同步进行期间的本地编辑；演示数据不混入 */
+  const applySnapshot = useCallback((snap: Snapshot) => {
+    setDb(prev => mergeSnapshots(snap, prev === BASE_SNAPSHOT ? EMPTY_SNAPSHOT : prev))
+  }, [])
+
+  /** 执行一次同步（手动 / 自动共用）；抛错由调用方展示 */
+  const sync = useCallback(async (): Promise<{ pulled: boolean }> => {
+    const config = loadSyncConfig()
+    if (!config) throw new Error('请先在设置中完成 WebDAV 同步配置')
+    if (syncInFlight.current) throw new Error('上一次同步还没结束')
+    syncInFlight.current = true
+    setSyncing(true)
+    try {
+      const input = syncInputOf(dbRef.current)
+      const merged = await davSyncNow(config, input)
+      let pulled = false
+      // 远端带来了本地没有的变化才应用；纯粹把本地推上去时不动本地状态
+      if (snapshotKey(merged) !== snapshotKey(input)) {
+        applySnapshot(merged)
+        pulled = true
+      }
+      lastSyncedKey.current = snapshotKey(merged)
+      // 加密同步本身就是一份异地备份，刷新备份提醒计时
+      markExported()
+      try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())) } catch { /* ignore */ }
+      return { pulled }
+    } finally {
+      syncInFlight.current = false
+      setSyncing(false)
+    }
+  }, [applySnapshot, syncInputOf])
+
+  /** 编辑后防抖触发自动同步（仅当配置里开了 autoSync）；已干净或配置未开时不动作 */
+  const scheduleAutoSync = useCallback((delay = 5000) => {
+    if (!loadSyncConfig()?.autoSync) return
+    if (syncTimer.current) clearTimeout(syncTimer.current)
+    syncTimer.current = setTimeout(function attempt() {
+      if (syncInFlight.current) {
+        // 上一轮还没完，过会儿再看；结束后若仍有未同步改动会继续触发
+        syncTimer.current = setTimeout(attempt, delay)
+        return
+      }
+      if (snapshotKey(syncInputOf(dbRef.current)) === lastSyncedKey.current) return
+      sync().catch(err => toast.error(`自动同步失败：${err instanceof Error ? err.message : '未知错误'}`))
+    }, delay)
+  }, [sync, syncInputOf])
+
+  // 数据变化（含首次加载）后调度自动同步；指纹干净（同步应用的成果）时不调度
+  useEffect(() => {
+    if (snapshotKey(syncInputOf(db)) === lastSyncedKey.current) return
+    scheduleAutoSync()
+  }, [db, scheduleAutoSync, syncInputOf])
 
   useEffect(() => {
     if (db === BASE_SNAPSHOT) return
@@ -151,7 +220,7 @@ export function useMovies() {
     else setRecords(() => snapshot)
   }, [resetToBase, setRecords])
 
-  return { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount: base.length }
+  return { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount: base.length, sync, syncing }
 }
 
 export function exportJson(records: MovieRecord[]) {

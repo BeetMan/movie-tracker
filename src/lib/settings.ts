@@ -7,6 +7,7 @@ import { PROVIDERS, PROVIDER_STORAGE } from '@/lib/vision'
 import { OCR_MODE_STORAGE } from '@/lib/ocr'
 import { TMDB_KEY_STORAGE, POSTER_CACHE_STORAGE, savePosterCache, type PosterCache } from '@/lib/tmdb'
 import { THEME_STORAGE } from '@/hooks/useTheme'
+import { SYNC_CONFIG_STORAGE } from '@/lib/webdav'
 import { downloadFile, todayStamp } from '@/lib/download'
 
 const SETTINGS_TYPE = 'movie-db-settings'
@@ -18,6 +19,7 @@ const SETTINGS_KEYS = [
   TMDB_KEY_STORAGE,
   THEME_STORAGE,
   POSTER_CACHE_STORAGE,
+  SYNC_CONFIG_STORAGE,
   ...PROVIDERS.flatMap(p => [p.keyStorage, p.modelStorage]),
 ]
 

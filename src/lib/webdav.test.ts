@@ -1,0 +1,166 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { syncNow, probeSyncEnabled, loadSyncConfig, SyncError, type SyncConfig } from '@/lib/webdav'
+import { decryptText, encryptText, utf8ToB64, b64ToUtf8, SyncDecryptError } from '@/lib/syncCrypto'
+import type { Snapshot } from '@/lib/records'
+import type { MovieRecord } from '@/types/movie'
+
+vi.stubGlobal('window', { location: { href: 'http://localhost:3000/' } })
+const store = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => { store.set(k, String(v)) },
+  removeItem: (k: string) => { store.delete(k) },
+})
+
+const rec = (over: Partial<MovieRecord>): MovieRecord => ({
+  id: 'r1', title: '片名', date: '2026.01.01', format: '2D', cinema: '', hall: '',
+  seat: '', price: null, currency: 'CNY', note: null, special: null, region: '', year: 2026, updatedAt: 0, ...over,
+})
+
+const config: SyncConfig = {
+  url: 'https://dav.example.com/dav/',
+  username: 'user',
+  password: 'pass',
+  passphrase: '口令',
+  autoSync: false,
+}
+
+/** 内存版「WebDAV 服务器 + 代理」：文件存 files，auth 不对返回 401 */
+function fakeDavServer(opts: { failAuth?: boolean } = {}) {
+  const files = new Map<string, string>()
+  const calls: Array<{ method: string; url: string }> = []
+  const fetchMock = vi.fn(async (_url: unknown, init?: { body?: string }) => {
+    const req = JSON.parse(String(init?.body)) as { url: string; method: string; auth: string; body?: string }
+    calls.push({ method: req.method, url: req.url })
+    let status = 200
+    let body = ''
+    if (opts.failAuth || req.auth !== 'Basic ' + utf8ToB64('user:pass')) {
+      status = 401
+    } else if (req.method === 'MKCOL') {
+      status = 201
+    } else if (req.method === 'GET') {
+      const f = files.get(req.url)
+      if (f === undefined) status = 404
+      else body = utf8ToB64(f)
+    } else if (req.method === 'PUT') {
+      files.set(req.url, b64ToUtf8(req.body!))
+      status = 201
+    }
+    return new Response(JSON.stringify({ status, body }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return { files, calls, fetchMock }
+}
+
+const snap = (records: MovieRecord[], tombstones: Snapshot['tombstones'] = []): Snapshot => ({ schema: 2, records, tombstones })
+
+beforeEach(() => store.clear())
+
+describe('syncNow', () => {
+  it('首次同步（远端 404）：直接上传本地快照，文件已加密', async () => {
+    const { files } = fakeDavServer()
+    const local = snap([rec({ id: 'a', updatedAt: 100 })])
+    const merged = await syncNow(config, local)
+    expect(merged.records.map(r => r.id)).toEqual(['a'])
+    const file = [...files.values()][0]
+    expect(file).toBeDefined()
+    expect(file).not.toContain('片名') // 密文
+    const plain = JSON.parse(await decryptText(file, '口令')) as Snapshot
+    expect(plain.records[0].id).toBe('a')
+  })
+
+  it('远端有数据：合并后两端记录都在，合并结果上传', async () => {
+    const { files } = fakeDavServer()
+    // 预置远端：记录 b
+    const remoteSnap = snap([rec({ id: 'b', title: '远端片', updatedAt: 200 })])
+    const url = 'https://dav.example.com/dav/movie-tracker/snapshot.json.enc'
+    files.set(url, await encryptText(JSON.stringify(remoteSnap), '口令'))
+    const local = snap([rec({ id: 'a', title: '本地片', updatedAt: 100 })])
+    const merged = await syncNow(config, local)
+    expect(merged.records.map(r => r.id).sort()).toEqual(['a', 'b'])
+    // 上传的也是合并结果
+    const uploaded = JSON.parse(await decryptText(files.get(url)!, '口令')) as Snapshot
+    expect(uploaded.records.map(r => r.id).sort()).toEqual(['a', 'b'])
+  })
+
+  it('删除传播：远端删了的记录合并后不复活', async () => {
+    const { files } = fakeDavServer()
+    const url = 'https://dav.example.com/dav/movie-tracker/snapshot.json.enc'
+    const remoteSnap = snap([], [{ id: 'a', deletedAt: 300 }])
+    files.set(url, await encryptText(JSON.stringify(remoteSnap), '口令'))
+    const local = snap([rec({ id: 'a', updatedAt: 100 })])
+    const merged = await syncNow(config, local)
+    expect(merged.records).toEqual([])
+    expect(merged.tombstones).toEqual([{ id: 'a', deletedAt: 300 }])
+  })
+
+  it('口令错误：抛 SyncDecryptError，不覆盖远端文件', async () => {
+    const { files } = fakeDavServer()
+    const url = 'https://dav.example.com/dav/movie-tracker/snapshot.json.enc'
+    const original = await encryptText(JSON.stringify(snap([rec({ id: 'b' })])), '正确口令')
+    files.set(url, original)
+    await expect(syncNow(config, snap([]))).rejects.toBeInstanceOf(SyncDecryptError)
+    expect(files.get(url)).toBe(original)
+  })
+
+  it('认证失败：抛 SyncError 且提示账号密码', async () => {
+    fakeDavServer({ failAuth: true })
+    await expect(syncNow(config, snap([]))).rejects.toBeInstanceOf(SyncError)
+    await expect(syncNow(config, snap([]))).rejects.toThrow(/账号或应用密码/)
+  })
+
+  it('用户名密码含中文时 Basic auth 编码正确', async () => {
+    const { calls } = fakeDavServer()
+    const cnConfig = { ...config, username: '用户', password: '密码€' }
+    // 让服务器认中文凭证：伪造 fetch 直接校验
+    vi.stubGlobal('fetch', vi.fn(async (_u: unknown, init?: { body?: string }) => {
+      const req = JSON.parse(String(init?.body)) as { method: string; auth: string; url: string; body?: string }
+      calls.push({ method: req.method, url: req.url })
+      expect(b64ToUtf8(req.auth.replace('Basic ', ''))).toBe('用户:密码€')
+      return new Response(JSON.stringify({ status: req.method === 'GET' ? 404 : 201, body: '' }), {
+        headers: { 'content-type': 'application/json' },
+      })
+    }))
+    await syncNow(cnConfig, snap([]))
+  })
+
+  it('WebDAV 地址不带尾斜杠也能正确拼接', async () => {
+    const { calls } = fakeDavServer()
+    await syncNow({ ...config, url: 'https://dav.example.com/dav' }, snap([]))
+    expect(calls.every(c => c.url.startsWith('https://dav.example.com/dav/movie-tracker'))).toBe(true)
+  })
+})
+
+describe('probeSyncEnabled', () => {
+  it('代理返回 enabled:true 才算可用', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"enabled":true}', { headers: { 'content-type': 'application/json' } })))
+    expect(await probeSyncEnabled()).toBe(true)
+  })
+  it('SPA 回退的 HTML（静态托管无代理）不算可用', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } })))
+    expect(await probeSyncEnabled()).toBe(false)
+  })
+  it('404 / 网络异常不算可用', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('x', { status: 404 })))
+    expect(await probeSyncEnabled()).toBe(false)
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network') }))
+    expect(await probeSyncEnabled()).toBe(false)
+  })
+})
+
+describe('loadSyncConfig', () => {
+  it('字段不齐返回 null', () => {
+    expect(loadSyncConfig()).toBeNull()
+    store.set('movie-db-sync-config', JSON.stringify({ url: 'https://x' }))
+    expect(loadSyncConfig()).toBeNull()
+  })
+  it('字段齐全返回完整配置', () => {
+    store.set('movie-db-sync-config', JSON.stringify({
+      url: 'https://x', username: 'u', password: 'p', passphrase: 'ph', autoSync: true,
+    }))
+    expect(loadSyncConfig()?.autoSync).toBe(true)
+  })
+})

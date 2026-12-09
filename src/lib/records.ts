@@ -226,6 +226,17 @@ export function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
 }
 
 /**
+ * 快照的内容指纹：按 id+时间戳排序拼接，不关心数组顺序。
+ * 用于判断本地是否还有未同步出去的改动（时间戳相同则内容必然一致——合并的
+ * 时间戳平局裁决是确定性的），不在乎顺序与对象身份。
+ */
+export function snapshotKey(s: Snapshot): string {
+  const recs = s.records.map(r => `${r.id}=${r.updatedAt}`).sort()
+  const tombs = s.tombstones.map(t => `${t.id}~${t.deletedAt}`).sort()
+  return recs.join(',') + '|' + tombs.join(',')
+}
+
+/**
  * 合并导入：把 list 补充进 records，按「片名+日期+影院+座位」去重。
  * 座位一致或任一方座位为空（信息不全不敢放行）即视为重复；
  * 新增记录保留文件里的 id（与现有记录撞 id 时重新生成），地区沿用学习结果。

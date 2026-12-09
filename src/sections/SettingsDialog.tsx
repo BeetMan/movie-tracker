@@ -9,20 +9,28 @@ import { PROVIDERS, PROVIDER_STORAGE } from '@/lib/vision'
 import { OCR_MODE_STORAGE, type OcrMode } from '@/lib/ocr'
 import { TMDB_KEY_STORAGE } from '@/lib/tmdb'
 import { exportSettings, importSettings } from '@/lib/settings'
+import { SYNC_CONFIG_STORAGE, saveSyncConfig } from '@/lib/webdav'
+import SyncSettings, { type SyncConfigDraft } from '@/sections/SyncSettings'
 import { Download, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface Props {
   open: boolean
   onOpenChange: (v: boolean) => void
+  /** useMovies 的同步入口（手动 / 自动共用） */
+  sync: () => Promise<{ pulled: boolean }>
+  syncing: boolean
 }
 
-export default function SettingsDialog({ open, onOpenChange }: Props) {
+const EMPTY_SYNC_DRAFT: SyncConfigDraft = { url: '', username: '', password: '', passphrase: '', autoSync: false }
+
+export default function SettingsDialog({ open, onOpenChange, sync, syncing }: Props) {
   const [mode, setMode] = useState<OcrMode>('ai')
   const [providerId, setProviderId] = useState(PROVIDERS[0].id)
   /** 各服务方的 Key / 模型独立保存，切换不互相覆盖 */
   const [creds, setCreds] = useState<Record<string, { key: string; model: string }>>({})
   const [tmdbKey, setTmdbKey] = useState('')
+  const [syncDraft, setSyncDraft] = useState<SyncConfigDraft>(EMPTY_SYNC_DRAFT)
 
   // 对话框每次打开时在渲染期间重新加载设置（React 推荐的 adjust-state-during-render 模式，避免在 effect 中同步 setState）
   const [prevOpen, setPrevOpen] = useState(false)
@@ -38,6 +46,13 @@ export default function SettingsDialog({ open, onOpenChange }: Props) {
         }])
       ))
       setTmdbKey(localStorage.getItem(TMDB_KEY_STORAGE) ?? '')
+      // 草稿直接读原始存储：填了一半的配置也要原样回显（完整性校验在同步时做）
+      let draft = EMPTY_SYNC_DRAFT
+      try {
+        const raw = JSON.parse(localStorage.getItem(SYNC_CONFIG_STORAGE) ?? '{}') as Partial<SyncConfigDraft>
+        draft = { ...EMPTY_SYNC_DRAFT, ...raw }
+      } catch { /* 损坏按空配置 */ }
+      setSyncDraft(draft)
     }
   }
 
@@ -65,6 +80,17 @@ export default function SettingsDialog({ open, onOpenChange }: Props) {
     e.target.value = ''
   }
 
+  /** 同步配置落盘（保存按钮与「立即同步」共用） */
+  const persistSyncDraft = () => {
+    saveSyncConfig({
+      url: syncDraft.url.trim(),
+      username: syncDraft.username.trim(),
+      password: syncDraft.password,
+      passphrase: syncDraft.passphrase,
+      autoSync: syncDraft.autoSync,
+    })
+  }
+
   const save = () => {
     localStorage.setItem(OCR_MODE_STORAGE, mode)
     localStorage.setItem(PROVIDER_STORAGE, providerId)
@@ -75,8 +101,23 @@ export default function SettingsDialog({ open, onOpenChange }: Props) {
       localStorage.setItem(p.modelStorage, c.model.trim() || p.defaultModel)
     }
     localStorage.setItem(TMDB_KEY_STORAGE, tmdbKey.trim())
+    persistSyncDraft()
     toast.success('设置已保存')
     onOpenChange(false)
+  }
+
+  const handleSyncNow = async () => {
+    if (!syncDraft.url.trim() || !syncDraft.username.trim() || !syncDraft.password || !syncDraft.passphrase) {
+      toast.error('请先填完 WebDAV 地址、用户名、应用密码和加密口令')
+      return
+    }
+    persistSyncDraft() // 同步逻辑从 localStorage 读配置，先落盘当前表单值
+    try {
+      const { pulled } = await sync()
+      toast.success(pulled ? '同步完成，已合并远端的新变化' : '同步完成，本地已是最新')
+    } catch (err) {
+      toast.error(`同步失败：${err instanceof Error ? err.message : '未知错误'}`)
+    }
   }
 
   const inputCls = 'border-input bg-muted/40 text-foreground placeholder:text-muted-foreground/60'
@@ -171,6 +212,12 @@ export default function SettingsDialog({ open, onOpenChange }: Props) {
             用于「海报墙」匹配影片海报。在 themoviedb.org 免费注册 → 设置 → API → 申请 Developer Key。Key 只保存在本地浏览器。
           </p>
         </div>
+        <SyncSettings
+          config={syncDraft}
+          onChange={patch => setSyncDraft(prev => ({ ...prev, ...patch }))}
+          onSyncNow={handleSyncNow}
+          syncing={syncing}
+        />
         <div className="border-t border-border pt-4">
           <Label className="mb-1.5 block text-xs text-muted-foreground">设置备份</Label>
           <div className="flex gap-2">

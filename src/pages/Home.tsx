@@ -31,7 +31,7 @@ import { SchemaTooNewError, sanitizeRecords, snapshotRecords } from '@/lib/recor
 import { version } from '../../package.json'
 
 export default function Home() {
-  const { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount } = useMovies()
+  const { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount, sync, syncing } = useMovies()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<MovieRecord | null>(null)
   const [deleting, setDeleting] = useState<MovieRecord | null>(null)
@@ -352,7 +352,7 @@ export default function Home() {
         suggestHalls={suggestHalls}
         findDuplicate={findDuplicate}
       />}
-      {settingsMounted && <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />}
+      {settingsMounted && <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} sync={sync} syncing={syncing} />}
       </Suspense>
 
       <AlertDialog open={!!deleting} onOpenChange={v => !v && setDeleting(null)}>
