@@ -5,12 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <title>观影数据库</title>
-    <script
-      defer
-      src="https://vibecafe.ai/telemetry/v1.js"
-      data-vc-product-id="cmryghrwh00000ajg8q5jj79r"
-      data-vc-auth-key="vc_web_v8yiuwT4MfNul57Q3Ph0l8IJTqDY6DhKhsjuyntjFUw"
-    ></script>
+    <script>
+      // 站点统计仅网页版加载：原生 App 里 capacitor:// 来源没有分析意义，也不污染网站数据
+      if (!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+        var vc = document.createElement('script')
+        vc.defer = true
+        vc.src = 'https://vibecafe.ai/telemetry/v1.js'
+        vc.dataset.vcProductId = 'cmryghrwh00000ajg8q5jj79r'
+        vc.dataset.vcAuthKey = 'vc_web_v8yiuwT4MfNul57Q3Ph0l8IJTqDY6DhKhsjuyntjFUw'
+        document.head.appendChild(vc)
+      }
+    </script>
   </head>
   <body>
     <div id="root">

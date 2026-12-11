@@ -6,7 +6,8 @@
  *
  * 传输内容只有同步用的加密信封（纯 ASCII JSON），所以按文本传递即可，无需二进制。
  */
-import { Capacitor, CapacitorHttp } from '@capacitor/core'
+import { CapacitorHttp } from '@capacitor/core'
+import { isNativeShell } from '@/lib/platform'
 import { utf8ToB64, b64ToUtf8 } from '@/lib/syncCrypto'
 
 export interface DavTransportRequest {
@@ -25,14 +26,7 @@ export interface DavTransport {
   request(req: DavTransportRequest): Promise<DavTransportResponse>
 }
 
-/** 是否在 Capacitor 原生壳里（运行时检测；网页版为 false） */
-export function isNativeShell(): boolean {
-  try {
-    return Capacitor.isNativePlatform()
-  } catch {
-    return false
-  }
-}
+export { isNativeShell }
 
 /** 代理入口：与本页同源同目录（/movie/ 部署时就是 /movie/dav-proxy） */
 export function proxyUrl(): string {

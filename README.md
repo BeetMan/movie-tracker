@@ -106,6 +106,19 @@ npx cap open android            # 打开 Android Studio
 
 注意：WebDAV 地址需用 HTTPS（iOS ATS / Android 默认都禁明文 HTTP）。
 
+原生端差异点（都以 `isNativeShell()` 分流，见 `src/lib/platform.ts`）：
+
+- **票根拍照**：新增/编辑表单里出现「拍照」「相册」按钮，走 Capacitor 原生相机与相册选择器（iOS 的权限描述已在 `ios/App/App/Info.plist` 配好；Android 用 intent 拍照，无需声明相机权限）
+- **状态栏**：文字颜色跟随应用深浅主题（`useTheme.ts` 联动 `@capacitor/status-bar`）
+- **安全区**：`viewport-fit=cover` + body 的 `env(safe-area-inset-*)` padding 避开刘海与底部横条
+- **站点统计**：vibecafe 脚本只在对网页版加载，App 里不注入
+
+图标与启动屏已生成进 ios/android 工程。改动 `assets/` 源图后可重新生成（需要 devDependencies 里的 sharp 与 @capacitor/assets）：
+
+```bash
+node assets/gen-icons.mjs && npx @capacitor/assets generate
+```
+
 ## 部署
 
 ### 通用静态托管

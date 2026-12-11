@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { isNativeShell } from '@/lib/platform'
 
 export const THEME_STORAGE = 'movie-db-theme'
 export type Theme = 'dark' | 'light'
@@ -38,9 +39,18 @@ function subscribe(fn: () => void) {
   return () => { listeners.delete(fn) }
 }
 
+// 原生壳里状态栏文字颜色跟随主题（深色主题用浅色字，否则看不清时间电量）
+function syncNativeStatusBar(theme: Theme) {
+  if (!isNativeShell()) return
+  import('@capacitor/status-bar').then(({ StatusBar, Style }) => {
+    StatusBar.setStyle({ style: theme === 'dark' ? Style.Dark : Style.Light }).catch(() => { /* webview 未注入时忽略 */ })
+  }).catch(() => { /* 非原生环境忽略 */ })
+}
+
 function apply() {
   current = resolveTheme(pref, media?.matches ?? true)
   document.documentElement.classList.toggle('dark', current === 'dark')
+  syncNativeStatusBar(current)
   listeners.forEach(fn => fn())
 }
 
@@ -56,6 +66,7 @@ media?.addEventListener('change', () => { if (pref === 'system') apply() })
 /** 在首次渲染前把主题 class 应用到 <html>，避免闪烁 */
 export function applyInitialTheme() {
   document.documentElement.classList.toggle('dark', current === 'dark')
+  syncNativeStatusBar(current)
 }
 
 export function useTheme() {

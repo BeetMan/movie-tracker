@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CalendarDays, ImagePlus, Loader2, ScanLine, X } from 'lucide-react'
+import { CalendarDays, Camera as CameraIcon, ImagePlus, Loader2, ScanLine, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,6 +12,9 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
+import { Camera } from '@capacitor/camera'
+import { Capacitor } from '@capacitor/core'
+import { isNativeShell } from '@/lib/platform'
 import type { MovieRecord, MovieDraft } from '@/types/movie'
 import { CURRENCIES, CURRENCY_NAMES, FORMAT_OPTIONS, SPECIAL_HALL_OPTIONS, normalizeDate } from '@/types/movie'
 import { extractFromImage, fileToDataUrl } from '@/lib/vision'
@@ -143,6 +146,24 @@ export default function MovieFormDialog({ open, onOpenChange, initial, onSubmit,
     }
   }
 
+  // 原生壳：走 Capacitor 相机/相册（原生选择器，体验和系统一致）；网页版用 <input type=file>
+  const pickNative = async (kind: 'camera' | 'gallery') => {
+    if (extracting) return
+    try {
+      const media = kind === 'camera'
+        ? await Camera.takePhoto({ quality: 90, correctOrientation: true })
+        : (await Camera.chooseFromGallery({ quality: 90 })).results?.[0]
+      const src = media?.webPath ?? (media?.uri ? Capacitor.convertFileSrc(media.uri) : undefined)
+      if (!src) return
+      const blob = await (await fetch(src)).blob()
+      handleImage(blob)
+    } catch (err) {
+      // 用户取消时插件会 reject，属正常操作，不提示
+      const msg = err instanceof Error ? err.message : String(err)
+      if (!/cancel/i.test(msg)) toast.error(`无法获取照片：${msg}`)
+    }
+  }
+
   const handleSubmit = (keepOpen = false) => {
     const price = priceText.trim() === '' ? null : Number(priceText)
     const draft: MovieDraft = {
@@ -193,7 +214,7 @@ export default function MovieFormDialog({ open, onOpenChange, initial, onSubmit,
 
         {/* 截图识别区 */}
         <div
-          onClick={() => !extracting && fileRef.current?.click()}
+          onClick={() => !extracting && !isNativeShell() && fileRef.current?.click()}
           className="group relative cursor-pointer overflow-hidden rounded-lg border border-dashed border-input transition-colors hover:border-amber-500/60"
         >
           {preview ? (
@@ -222,9 +243,19 @@ export default function MovieFormDialog({ open, onOpenChange, initial, onSubmit,
               {extracting ? <Loader2 className="h-5 w-5 animate-spin text-amber-500 dark:text-amber-400" /> : <ScanLine className="h-5 w-5" />}
               <div className="text-xs leading-relaxed">
                 <span className="font-medium text-foreground">从取票截图自动填写</span>
-                <br />点击选择图片，或直接 Ctrl+V 粘贴截图
+                <br />{isNativeShell() ? '拍取票截图，或从相册选择' : '点击选择图片，或直接 Ctrl+V 粘贴截图'}
               </div>
               <ImagePlus className="h-4 w-4 opacity-50" />
+            </div>
+          )}
+          {!preview && !extracting && isNativeShell() && (
+            <div className="flex justify-center gap-2 pb-4">
+              <Button type="button" size="sm" variant="outline" className="border-input" onClick={() => pickNative('camera')}>
+                <CameraIcon className="mr-1.5 h-3.5 w-3.5" />拍照
+              </Button>
+              <Button type="button" size="sm" variant="outline" className="border-input" onClick={() => pickNative('gallery')}>
+                <ImagePlus className="mr-1.5 h-3.5 w-3.5" />相册
+              </Button>
             </div>
           )}
           <input
