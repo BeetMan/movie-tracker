@@ -33,7 +33,11 @@ jobs:
       - run: npm ci
 
       # 未签名构建：个人自用足够（Windows 无证书也能装；macOS CI 产物仅供备用，正式 macOS 包本地签名出）
+      # APPLE_SIGNING_IDENTITY=- 表示 adhoc 签名：runner 上没有 Developer ID 证书，而 tauri.conf 里配了正式签名
       - run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.os == 'windows-latest' && 'nsis' || 'dmg' }}
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+
 
       - uses: actions/upload-artifact@v4
         with:
