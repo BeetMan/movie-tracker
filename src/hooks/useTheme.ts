@@ -20,9 +20,11 @@ const listeners = new Set<() => void>()
 function readStored(): ThemePref {
   try {
     const v = localStorage.getItem(THEME_STORAGE)
-    return v === 'light' || v === 'system' ? v : 'dark'
+    // 从没设置过的用户默认跟随系统；明确选过的保持原样
+    if (v === null) return 'system'
+    return v === 'light' || v === 'system' || v === 'dark' ? v : 'system'
   } catch {
-    return 'dark'
+    return 'system'
   }
 }
 

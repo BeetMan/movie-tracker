@@ -9,6 +9,7 @@ import { PROVIDERS, PROVIDER_STORAGE } from '@/lib/vision'
 import { OCR_MODE_STORAGE, type OcrMode } from '@/lib/ocr'
 import { TMDB_KEY_STORAGE } from '@/lib/tmdb'
 import { exportSettings, importSettings } from '@/lib/settings'
+import { useTheme, type ThemePref } from '@/hooks/useTheme'
 import { SYNC_CONFIG_STORAGE, saveSyncConfig } from '@/lib/webdav'
 import SyncSettings, { type SyncConfigDraft } from '@/sections/SyncSettings'
 import { Download, Upload } from 'lucide-react'
@@ -120,11 +121,12 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing }: Pr
     }
   }
 
+  const { preference, setPreference } = useTheme()
   const inputCls = 'border-input bg-muted/40 text-foreground placeholder:text-muted-foreground/60'
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="border-border bg-background text-foreground sm:max-w-md">
+      <DialogContent className="max-h-[85vh] overflow-y-auto border-border bg-background text-foreground sm:max-w-md">
         <DialogHeader>
           <DialogTitle>设置</DialogTitle>
         </DialogHeader>
@@ -219,6 +221,28 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing }: Pr
           syncing={syncing}
         />
         <div className="border-t border-border pt-4">
+          <Label className="mb-2 block text-xs text-muted-foreground">外观</Label>
+          <div className="grid grid-cols-3 gap-2">
+            {([['dark', '深色'], ['light', '浅色'], ['system', '跟随系统']] as [ThemePref, string][]).map(([v, label]) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setPreference(v)}
+                className={`rounded-lg border px-2 py-2 text-sm transition-colors ${
+                  preference === v
+                    ? 'border-amber-500/60 bg-amber-400/10 text-foreground'
+                    : 'border-border text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+            跟随系统：浅色/深色随系统外观自动切换，立即生效。
+          </p>
+        </div>
+        <div className="border-t border-border pt-4">
           <Label className="mb-1.5 block text-xs text-muted-foreground">设置备份</Label>
           <div className="flex gap-2">
             <Button variant="outline" size="sm"
@@ -237,7 +261,7 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing }: Pr
             包含识别方式、各服务方 Key / 模型、主题和海报匹配缓存（不含观影记录）。文件含 API Key 明文，请勿分享他人。
           </p>
         </div>
-        <DialogFooter>
+        <DialogFooter className="sticky bottom-0 -mx-6 -mb-6 border-t border-border bg-background px-6 pb-6 pt-3">
           <Button variant="outline" className="border-input bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => onOpenChange(false)}>取消</Button>
           <Button className="bg-amber-500 text-stone-950 hover:bg-amber-400" onClick={save}>保存</Button>
         </DialogFooter>
