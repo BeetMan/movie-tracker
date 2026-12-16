@@ -7,7 +7,7 @@
  * 传输内容只有同步用的加密信封（纯 ASCII JSON），所以按文本传递即可，无需二进制。
  */
 import { CapacitorHttp } from '@capacitor/core'
-import { isNativeShell } from '@/lib/platform'
+import { isCapacitorShell, isTauriShell } from '@/lib/platform'
 import { utf8ToB64, b64ToUtf8 } from '@/lib/syncCrypto'
 
 export interface DavTransportRequest {
@@ -26,7 +26,6 @@ export interface DavTransport {
   request(req: DavTransportRequest): Promise<DavTransportResponse>
 }
 
-export { isNativeShell }
 
 /** 代理入口：与本页同源同目录（/movie/ 部署时就是 /movie/dav-proxy） */
 export function proxyUrl(): string {
@@ -91,7 +90,25 @@ export const nativeTransport: DavTransport = {
   },
 }
 
+/** Tauri 桌面壳：tauri-plugin-http 用 Rust 侧 reqwest 发请求，同样没有 CORS 限制 */
+export const tauriTransport: DavTransport = {
+  async request({ method, url, auth, bodyText }) {
+    const { fetch: tauriFetch } = await import('@tauri-apps/plugin-http')
+    const headers: Record<string, string> = { authorization: auth }
+    if (bodyText !== undefined) headers['content-type'] = 'application/octet-stream'
+    let res: Response
+    try {
+      res = await tauriFetch(url, { method, headers, body: bodyText })
+    } catch {
+      throw new Error('无法连接 WebDAV 服务器，请检查地址与网络')
+    }
+    return { status: res.status, bodyText: await res.text() }
+  },
+}
+
 /** 当前平台该用的传输实现 */
 export function getDavTransport(): DavTransport {
-  return isNativeShell() ? nativeTransport : proxyTransport
+  if (isTauriShell()) return tauriTransport
+  if (isCapacitorShell()) return nativeTransport
+  return proxyTransport
 }

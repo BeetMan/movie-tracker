@@ -119,6 +119,19 @@ npx cap open android            # 打开 Android Studio
 node assets/gen-icons.mjs && npx @capacitor/assets generate
 ```
 
+## 桌面版（macOS / Windows）
+
+桌面版用 [Tauri 2](https://v2.tauri.app) 把同一套前端包进原生窗口，数据存本地。与网页版的关键差异：同步走 Rust 侧 HTTP（`tauri-plugin-http`）**直连 WebDAV**，没有浏览器 CORS 限制，不需要任何代理——这也是桌面版存在的主要意义。
+
+```bash
+npx tauri build        # 出当前平台安装包（macOS 产出 dmg 在 src-tauri/target/release/bundle/）
+npx tauri dev          # 开发模式热重载
+```
+
+- **macOS**：本地直接构建（已配 Developer ID 签名）。注意 macOS 27 的 `xattr` 移除了 `-r` 递归选项导致打包报错，需用 shim 绕过（把 `-rc` 展开为 `find` 枚举），`PATH` 前置即可
+- **Windows**：无法交叉编译，走 `.github/workflows/desktop-release.yml`（GitHub Actions 出 NSIS 安装包）
+- 平台能力分流在 `src/lib/platform.ts`：相机/状态栏仅手机壳（Capacitor），直连 WebDAV 手机与桌面壳都行
+
 ## 部署
 
 ### 通用静态托管

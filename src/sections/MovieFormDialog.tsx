@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from 'sonner'
 import { Camera } from '@capacitor/camera'
 import { Capacitor } from '@capacitor/core'
-import { isNativeShell } from '@/lib/platform'
+import { isCapacitorShell } from '@/lib/platform'
 import type { MovieRecord, MovieDraft } from '@/types/movie'
 import { CURRENCIES, CURRENCY_NAMES, FORMAT_OPTIONS, SPECIAL_HALL_OPTIONS, normalizeDate } from '@/types/movie'
 import { extractFromImage, fileToDataUrl } from '@/lib/vision'
@@ -214,7 +214,7 @@ export default function MovieFormDialog({ open, onOpenChange, initial, onSubmit,
 
         {/* 截图识别区 */}
         <div
-          onClick={() => !extracting && !isNativeShell() && fileRef.current?.click()}
+          onClick={() => !extracting && !isCapacitorShell() && fileRef.current?.click()}
           className="group relative cursor-pointer overflow-hidden rounded-lg border border-dashed border-input transition-colors hover:border-amber-500/60"
         >
           {preview ? (
@@ -243,12 +243,12 @@ export default function MovieFormDialog({ open, onOpenChange, initial, onSubmit,
               {extracting ? <Loader2 className="h-5 w-5 animate-spin text-amber-500 dark:text-amber-400" /> : <ScanLine className="h-5 w-5" />}
               <div className="text-xs leading-relaxed">
                 <span className="font-medium text-foreground">从取票截图自动填写</span>
-                <br />{isNativeShell() ? '拍取票截图，或从相册选择' : '点击选择图片，或直接 Ctrl+V 粘贴截图'}
+                <br />{isCapacitorShell() ? '拍取票截图，或从相册选择' : '点击选择图片，或直接 Ctrl+V 粘贴截图'}
               </div>
               <ImagePlus className="h-4 w-4 opacity-50" />
             </div>
           )}
-          {!preview && !extracting && isNativeShell() && (
+          {!preview && !extracting && isCapacitorShell() && (
             <div className="flex justify-center gap-2 pb-4">
               <Button type="button" size="sm" variant="outline" className="border-input" onClick={() => pickNative('camera')}>
                 <CameraIcon className="mr-1.5 h-3.5 w-3.5" />拍照

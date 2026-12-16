@@ -6,7 +6,8 @@
  */
 import { mergeSnapshots, parseSnapshot, SchemaTooNewError, type Snapshot } from '@/lib/records'
 import { encryptText, decryptText, utf8ToB64 } from '@/lib/syncCrypto'
-import { getDavTransport, isNativeShell, proxyUrl, type DavTransport } from '@/lib/davTransport'
+import { getDavTransport, proxyUrl, type DavTransport } from '@/lib/davTransport'
+import { canDirectDAV } from '@/lib/platform'
 
 export const SYNC_CONFIG_STORAGE = 'movie-db-sync-config'
 /** 最后一次同步成功的时间戳（毫秒），设置页展示用 */
@@ -58,7 +59,7 @@ export function clearSyncConfig() {
  * 网页版看部署有没有启用代理（自部署在 wrangler.toml 配了 WEBDAV_HOSTS 才可用）。
  */
 export async function probeSyncEnabled(): Promise<boolean> {
-  if (isNativeShell()) return true
+  if (canDirectDAV()) return true
   try {
     const res = await fetch(proxyUrl(), { method: 'GET' })
     if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return false

@@ -7,7 +7,7 @@
     <title>观影数据库</title>
     <script>
       // 站点统计仅网页版加载：原生 App 里 capacitor:// 来源没有分析意义，也不污染网站数据
-      if (!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+      if (!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) && !('__TAURI_INTERNALS__' in window)) {
         var vc = document.createElement('script')
         vc.defer = true
         vc.src = 'https://vibecafe.ai/telemetry/v1.js'

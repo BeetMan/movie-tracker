@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
 import { LAST_SYNC_KEY, probeSyncEnabled, type SyncConfig } from '@/lib/webdav'
-import { isNativeShell } from '@/lib/davTransport'
+import { canDirectDAV } from '@/lib/platform'
 import { CloudUpload, Loader2 } from 'lucide-react'
 
 export type SyncConfigDraft = SyncConfig
@@ -48,7 +48,7 @@ export default function SyncSettings({ config, onChange, onSyncNow, syncing }: P
   return (
     <div className="border-t border-border pt-4">
       <Label className="mb-1.5 block text-xs text-muted-foreground">多设备同步（WebDAV）</Label>
-      {!available && !isNativeShell() && (
+      {!available && !canDirectDAV() && (
         <p className="mb-2 rounded border border-amber-500/40 bg-amber-400/10 px-2.5 py-1.5 text-xs leading-relaxed text-foreground">
           当前部署未启用同步代理（wrangler.toml 未配置 WEBDAV_HOSTS），保存配置也无法同步。
         </p>
