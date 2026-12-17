@@ -6,7 +6,7 @@
  *
  * 传输内容只有同步用的加密信封（纯 ASCII JSON），所以按文本传递即可，无需二进制。
  */
-import { CapacitorHttp } from '@capacitor/core'
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core'
 import { isCapacitorShell, isTauriShell } from '@/lib/platform'
 import { utf8ToB64, b64ToUtf8 } from '@/lib/syncCrypto'
 
@@ -64,11 +64,29 @@ export const proxyTransport: DavTransport = {
   },
 }
 
-/** 原生壳：CapacitorHttp 直连 WebDAV，不经过任何中转 */
+interface DavHttpPlugin {
+  request(opts: { url: string; method: string; headers: Record<string, string>; data?: string }): Promise<{ status: number; data: string }>
+}
+/** 自定义 Android 原生插件（OkHttp）：iOS 上不存在但 registerPlugin 是惰性的，不调用就无副作用 */
+const DavHttp = registerPlugin<DavHttpPlugin>('DavHttp')
+
+/**
+ * 原生壳直连 WebDAV，不经过任何中转。
+ * Android 必须走自定义插件（OkHttp）：系统 HttpURLConnection（CapacitorHttp 底层）
+ * 只放行标准方法，WebDAV 建目录的 MKCOL 会抛异常；iOS 的 URLSession 无此限制，继续用 CapacitorHttp。
+ */
 export const nativeTransport: DavTransport = {
   async request({ method, url, auth, bodyText }) {
     const headers: Record<string, string> = { authorization: auth }
     if (bodyText !== undefined) headers['content-type'] = 'application/octet-stream'
+    if (Capacitor.getPlatform() === 'android') {
+      try {
+        const res = await DavHttp.request({ url, method, headers, data: bodyText })
+        return { status: res.status, bodyText: typeof res.data === 'string' ? res.data : '' }
+      } catch {
+        throw new Error('无法连接 WebDAV 服务器，请检查地址与网络')
+      }
+    }
     let res
     try {
       res = await CapacitorHttp.request({

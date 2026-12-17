@@ -34,6 +34,9 @@ dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    // OkHttp：Android 系统 HttpURLConnection 只放行标准方法，WebDAV 需要 MKCOL，
+    // 原生同步用它发任意 HTTP 方法（DavHttpPlugin）
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"

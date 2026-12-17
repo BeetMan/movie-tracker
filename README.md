@@ -87,7 +87,7 @@ capacitor.config.ts         # 手机版外壳配置（appId、webDir=dist）
 - 运行时数据存 localStorage（key：`movie-db-v2`），格式为快照 `{ schema, records, tombstones }`：每条记录有 UUID `id` 与修改时间 `updatedAt`，删除的记录留下删除标记（tombstone），多设备同步靠它们做合并与删除传播
 - 旧版 `movie-db-v1`（纯数组、数字 id）在首次加载时自动迁移到 v2，v1 原样保留不删；读取优先级：v2 > v1 > 内置 `movies.json`
 - 「导出 JSON」仍是纯记录数组（不含删除标记），旧版本也能导入（旧版会重新编号 id）
-- 同步原理：远端（你的 WebDAV）只存一个加密快照 `movie-tracker/snapshot.json.enc`，每次同步下载后与本地按「同 id 取最新、删除时间晚于修改时间视为已删」合并，再上传合并结果，各设备自然收敛。自动同步在启动时与编辑后触发，不实时轮询
+- 同步原理：远端（你的 WebDAV）只存一个加密快照 `movie-tracker/snapshot.json.enc`，每次同步下载后与本地按「同 id 取最新、删除时间晚于修改时间视为已删」合并，再上传合并结果，各设备自然收敛。自动同步在启动时与编辑后触发，不实时轮询。Android 端用自写的 OkHttp 原生插件发请求（`DavHttpPlugin`）——系统 HttpURLConnection 不支持 MKCOL 等 WebDAV 方法
 - 注意：「恢复演示数据」只影响当前设备，不含删除标记——同步后其他设备上的记录会合并回来。想清空所有设备请用批量删除
 - 建议定期通过「导出 JSON」备份；清除浏览器数据会导致记录丢失
 - 迁移设备：旧设备导出 JSON + 设置备份 → 新设备分别导入，海报匹配结果也一并带走
