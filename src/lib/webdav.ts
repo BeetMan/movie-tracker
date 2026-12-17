@@ -4,7 +4,7 @@
  *
  * 传输层与平台相关（网页走 /dav-proxy 代理，原生 App 直连），见 davTransport.ts。
  */
-import { mergeSnapshots, parseSnapshot, SchemaTooNewError, type Snapshot } from '@/lib/records'
+import { mergeSyncPayloads, parseSyncPayload, SchemaTooNewError, type SyncPayload } from '@/lib/records'
 import { encryptText, decryptText, utf8ToB64 } from '@/lib/syncCrypto'
 import { getDavTransport, proxyUrl, type DavTransport } from '@/lib/davTransport'
 import { canDirectDAV } from '@/lib/platform'
@@ -70,6 +70,16 @@ export async function probeSyncEnabled(): Promise<boolean> {
   }
 }
 
+/** 相对时间：刚刚 / n 分钟前 / n 小时前 / 日期 */
+export function fmtSyncTime(ts: number): string {
+  if (!ts) return ''
+  const min = Math.round((Date.now() - ts) / 60000)
+  if (min < 1) return '刚刚'
+  if (min < 60) return `${min} 分钟前`
+  if (min < 60 * 24) return `${Math.round(min / 60)} 小时前`
+  return new Date(ts).toLocaleDateString()
+}
+
 export class SyncError extends Error {}
 
 /** 经传输层发一个 WebDAV 请求；path 相对于 config.url，body 为 UTF-8 文本 */
@@ -102,20 +112,20 @@ function checkStatus(status: number, what: string) {
  * 远端是首次同步（404）时直接以本地为准上传。
  * 远端文件解密失败 / 版本过新时不覆盖，抛错交给用户处理。
  */
-export async function syncNow(config: SyncConfig, local: Snapshot, transport: DavTransport = getDavTransport()): Promise<Snapshot> {
+export async function syncNow(config: SyncConfig, local: SyncPayload, transport: DavTransport = getDavTransport()): Promise<SyncPayload> {
   // 目录可能已存在（405/409）或创建成功，都不影响后续
   const mkcol = await davRequest(config, transport, 'MKCOL', REMOTE_DIR + '/')
   if (mkcol.status === 401 || mkcol.status === 403) checkStatus(mkcol.status, '同步失败')
 
   const get = await davRequest(config, transport, 'GET', REMOTE_FILE)
-  let remote: Snapshot | null = null
+  let remote: SyncPayload | null = null
   if (get.status === 404) {
     remote = null
   } else {
     checkStatus(get.status, '下载远端数据失败')
     const plaintext = await decryptText(get.bodyText, config.passphrase)
     try {
-      remote = parseSnapshot(JSON.parse(plaintext))
+      remote = parseSyncPayload(JSON.parse(plaintext))
     } catch (err) {
       if (err instanceof SchemaTooNewError) {
         throw new SyncError('远端数据来自更新版本的应用，请先升级')
@@ -124,7 +134,8 @@ export async function syncNow(config: SyncConfig, local: Snapshot, transport: Da
     }
   }
 
-  const merged = remote ? mergeSnapshots(local, remote) : local
+  // 远端在前：海报的自动匹配时间都为 0，平局时保留远端已有的（先同步上去的设备为基准）
+  const merged = remote ? mergeSyncPayloads(remote, local) : local
   const envelope = await encryptText(JSON.stringify(merged), config.passphrase)
   const put = await davRequest(config, transport, 'PUT', REMOTE_FILE, envelope)
   checkStatus(put.status, '上传失败')

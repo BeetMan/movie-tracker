@@ -117,7 +117,7 @@ describe('parseSnapshot（v1 → v2 迁移）', () => {
     expect(s.tombstones).toEqual([{ id: 'b', deletedAt: 9 }])
   })
   it('版本过新抛 SchemaTooNewError', () => {
-    expect(() => parseSnapshot({ schema: 3, records: [] })).toThrow(SchemaTooNewError)
+    expect(() => parseSnapshot({ schema: 4, records: [] })).toThrow(SchemaTooNewError)
   })
   it('不是快照抛错', () => {
     expect(() => parseSnapshot({ records: [] })).toThrow()

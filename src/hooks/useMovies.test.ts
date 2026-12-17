@@ -27,7 +27,7 @@ describe('loadSnapshot', () => {
     expect(s.records[0].date).toBe('2024.01.05')
     expect(store.get(LEGACY_STORAGE_KEY)).toBe(v1)
     const v2 = JSON.parse(store.get(STORAGE_KEY)!)
-    expect(v2.schema).toBe(2)
+    expect(v2.schema).toBe(3)
     expect(v2.records.map((r: { id: string }) => r.id)).toEqual(s.records.map(r => r.id))
   })
   it('迁移只发生一次：再次加载 id 不变', () => {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,6 +14,7 @@ import { SYNC_CONFIG_STORAGE, saveSyncConfig } from '@/lib/webdav'
 import SyncSettings, { type SyncConfigDraft } from '@/sections/SyncSettings'
 import { Download, Upload } from 'lucide-react'
 import { toast } from 'sonner'
+import { isNativeShell, localPlace } from '@/lib/platform'
 
 interface Props {
   open: boolean
@@ -21,11 +22,27 @@ interface Props {
   /** useMovies 的同步入口（手动 / 自动共用） */
   sync: () => Promise<{ pulled: boolean }>
   syncing: boolean
+  /** 打开时滚动到同步设置区（从顶栏同步按钮进来） */
+  focusSync?: boolean
 }
 
 const EMPTY_SYNC_DRAFT: SyncConfigDraft = { url: '', username: '', password: '', passphrase: '', autoSync: false }
 
-export default function SettingsDialog({ open, onOpenChange, sync, syncing }: Props) {
+export default function SettingsDialog({ open, onOpenChange, sync, syncing, focusSync }: Props) {
+  // 同步区要等平台探测完才渲染：轮询到它出现再滚动（最多约 2 秒）
+  useEffect(() => {
+    if (!open || !focusSync) return
+    let tries = 0
+    const t = setInterval(() => {
+      const el = document.getElementById('sync-settings')
+      if (el || ++tries > 20) {
+        clearInterval(t)
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+    }, 100)
+    return () => clearInterval(t)
+  }, [open, focusSync])
+
   const [mode, setMode] = useState<OcrMode>('ai')
   const [providerId, setProviderId] = useState(PROVIDERS[0].id)
   /** 各服务方的 Key / 模型独立保存，切换不互相覆盖 */
@@ -148,7 +165,7 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing }: Pr
                 <span>
                   <span className="block text-sm text-foreground">本地 OCR</span>
                   <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-                    浏览器内离线识别，免费、无需 Key；准确率一般，识别后请仔细核对。首次使用需加载约 10MB 识别模型
+                    {isNativeShell() ? '在本机离线识别' : '浏览器内离线识别'}，免费、无需 Key；准确率一般，识别后请仔细核对。首次使用需加载约 10MB 识别模型
                   </span>
                 </span>
               </label>
@@ -178,7 +195,7 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing }: Pr
                   placeholder="sk-..."
                 />
                 <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  在 {provider.consoleUrl} 创建。Key 只保存在你的浏览器里，识别请求由浏览器直接发往 {provider.name}，不经过任何中间服务器。
+                  在 {provider.consoleUrl} 创建。Key 只保存在{localPlace()}里，识别请求直接发往 {provider.name}，不经过任何中间服务器。
                 </p>
               </div>
               <div>
@@ -211,7 +228,7 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing }: Pr
             placeholder="32 位 v3 API Key"
           />
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-            用于「海报墙」匹配影片海报。在 themoviedb.org 免费注册 → 设置 → API → 申请 Developer Key。Key 只保存在本地浏览器。
+            用于「海报墙」匹配影片海报。在 themoviedb.org 免费注册 → 设置 → API → 申请 Developer Key。Key 只保存在{localPlace()}里。
           </p>
         </div>
         <SyncSettings

@@ -2,6 +2,7 @@
  * 观影记录的纯数据逻辑：外部数据（导入文件 / localStorage）清洗、合并去重。
  * 不碰 React 与浏览器 API，便于单元测试。
  */
+import { mergePosterEntries, posterEntriesKey, sanitizePosterEntries, type PosterEntries } from '@/lib/tmdb'
 import type { MovieRecord } from '@/types/movie'
 import { CURRENCIES, approxCny, dedupBase, learnRegionMap, normSeat, normalizeDate } from '@/types/movie'
 
@@ -119,7 +120,7 @@ export interface Snapshot {
 }
 
 /** 当前快照格式版本；读到更高版本说明是新版客户端写的，旧客户端应只读不写 */
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 export class SchemaTooNewError extends Error {
   readonly schema: number
@@ -234,6 +235,30 @@ export function snapshotKey(s: Snapshot): string {
   const recs = s.records.map(r => `${r.id}=${r.updatedAt}`).sort()
   const tombs = s.tombstones.map(t => `${t.id}~${t.deletedAt}`).sort()
   return recs.join(',') + '|' + tombs.join(',')
+}
+
+/**
+ * 同步文件内容：记录快照 + 海报匹配（schema 3 起）。
+ * 海报单独存在本地（movie-db-posters-v2），只在同步时拼进来；
+ * 升级 schema 是为了让还不认识 posters 的旧客户端停手，而不是上传时把它丢掉。
+ */
+export interface SyncPayload extends Snapshot {
+  posters: PosterEntries
+}
+
+export function parseSyncPayload(raw: unknown): SyncPayload {
+  const snap = parseSnapshot(raw)
+  const posters = Array.isArray(raw) ? {} : sanitizePosterEntries((raw as Record<string, unknown>).posters)
+  return { ...snap, posters }
+}
+
+/** 合并两份同步内容。记录部分满足交换律；海报部分时间相同时 a 胜（同步时 a = 远端，先上传的设备为基准） */
+export function mergeSyncPayloads(a: SyncPayload, b: SyncPayload): SyncPayload {
+  return { ...mergeSnapshots(a, b), posters: mergePosterEntries(a.posters, b.posters) }
+}
+
+export function syncPayloadKey(p: SyncPayload): string {
+  return snapshotKey(p) + '#' + posterEntriesKey(p.posters)
 }
 
 /**

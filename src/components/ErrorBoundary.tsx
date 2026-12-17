@@ -3,6 +3,7 @@ import { TriangleAlert, RefreshCw, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { readStoredRecords } from '@/hooks/useMovies'
 import { downloadFile, todayStamp } from '@/lib/download'
+import { localPlace } from '@/lib/platform'
 
 interface Props {
   children: ReactNode
@@ -50,7 +51,7 @@ export default class ErrorBoundary extends Component<Props, State> {
           </div>
           <h1 className="text-lg font-semibold">页面出错了</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            应用遇到了意外错误。你的观影数据保存在浏览器本地，通常不会受影响。
+            应用遇到了意外错误。你的观影数据保存在{localPlace()}里，通常不会受影响。
           </p>
           {error.message && (
             <p className="mt-3 max-h-24 overflow-auto rounded-md bg-muted/60 px-3 py-2 text-left font-mono text-xs text-muted-foreground">

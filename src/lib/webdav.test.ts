@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { syncNow, probeSyncEnabled, loadSyncConfig, SyncError, type SyncConfig } from '@/lib/webdav'
 import { decryptText, encryptText, utf8ToB64, b64ToUtf8, SyncDecryptError } from '@/lib/syncCrypto'
-import type { Snapshot } from '@/lib/records'
+import type { Snapshot, SyncPayload } from '@/lib/records'
+import type { PosterEntries } from '@/lib/tmdb'
 import type { MovieRecord } from '@/types/movie'
 
 vi.stubGlobal('window', { location: { href: 'http://localhost:3000/' } })
@@ -55,7 +56,10 @@ function fakeDavServer(opts: { failAuth?: boolean } = {}) {
   return { files, calls, fetchMock }
 }
 
-const snap = (records: MovieRecord[], tombstones: Snapshot['tombstones'] = []): Snapshot => ({ schema: 2, records, tombstones })
+const snap = (records: MovieRecord[], tombstones: Snapshot['tombstones'] = [], posters: PosterEntries = {}): SyncPayload =>
+  ({ schema: 3, records, tombstones, posters })
+const FILE_URL = 'https://dav.example.com/dav/movie-tracker/snapshot.json.enc'
+const match = (id: number) => ({ id, poster: `/p${id}.jpg`, title: `片${id}`, year: 2020 })
 
 beforeEach(() => store.clear())
 
@@ -95,6 +99,53 @@ describe('syncNow', () => {
     const merged = await syncNow(config, local)
     expect(merged.records).toEqual([])
     expect(merged.tombstones).toEqual([{ id: 'a', deletedAt: 300 }])
+  })
+
+  it('海报随同步上传与合并：两端的匹配都保留', async () => {
+    const { files } = fakeDavServer()
+    files.set(FILE_URL, await encryptText(JSON.stringify(snap([], [], { 'B|2020': { match: match(2), updatedAt: 0 } })), '口令'))
+    const merged = await syncNow(config, snap([], [], { 'A|2020': { match: match(1), updatedAt: 0 } }))
+    expect(Object.keys(merged.posters).sort()).toEqual(['A|2020', 'B|2020'])
+    const uploaded = JSON.parse(await decryptText(files.get(FILE_URL)!, '口令')) as SyncPayload
+    expect(Object.keys(uploaded.posters).sort()).toEqual(['A|2020', 'B|2020'])
+  })
+
+  it('自动匹配平局（都为 0）时以远端为基准，不被后同步的设备覆盖', async () => {
+    const { files } = fakeDavServer()
+    files.set(FILE_URL, await encryptText(JSON.stringify(snap([], [], { 'A|2020': { match: match(1), updatedAt: 0 } })), '口令'))
+    const merged = await syncNow(config, snap([], [], { 'A|2020': { match: match(9), updatedAt: 0 } }))
+    expect(merged.posters['A|2020'].match?.id).toBe(1)
+  })
+
+  it('手动换的海报压过远端的自动匹配；清除匹配（null）也能同步出去', async () => {
+    const { files } = fakeDavServer()
+    files.set(FILE_URL, await encryptText(JSON.stringify(snap([], [], {
+      'A|2020': { match: match(1), updatedAt: 0 },
+      'B|2020': { match: match(2), updatedAt: 0 },
+    })), '口令'))
+    const merged = await syncNow(config, snap([], [], {
+      'A|2020': { match: match(9), updatedAt: 500 },
+      'B|2020': { match: null, updatedAt: 600 },
+    }))
+    expect(merged.posters['A|2020'].match?.id).toBe(9)
+    expect(merged.posters['B|2020'].match).toBeNull()
+  })
+
+  it('远端是 schema 2（无海报）：照常合并，上传结果带上本地海报', async () => {
+    const { files } = fakeDavServer()
+    files.set(FILE_URL, await encryptText(JSON.stringify({ schema: 2, records: [rec({ id: 'b', updatedAt: 1 })], tombstones: [] }), '口令'))
+    const merged = await syncNow(config, snap([], [], { 'A|2020': { match: match(1), updatedAt: 0 } }))
+    expect(merged.schema).toBe(3)
+    expect(merged.records.map(r => r.id)).toEqual(['b'])
+    expect(Object.keys(merged.posters)).toEqual(['A|2020'])
+  })
+
+  it('远端版本比本程序新：中止且不覆盖', async () => {
+    const { files } = fakeDavServer()
+    const original = await encryptText(JSON.stringify({ schema: 99, records: [], tombstones: [] }), '口令')
+    files.set(FILE_URL, original)
+    await expect(syncNow(config, snap([]))).rejects.toThrow(/更新版本/)
+    expect(files.get(FILE_URL)).toBe(original)
   })
 
   it('口令错误：抛 SyncDecryptError，不覆盖远端文件', async () => {

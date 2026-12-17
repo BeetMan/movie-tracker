@@ -16,7 +16,18 @@ import { getPosterCache, subscribePosters } from '@/lib/tmdb'
 import { downloadFile } from '@/lib/download'
 import { toast } from 'sonner'
 
+const NARROW_QUERY = '(max-width: 639px)'
+function subscribeNarrow(fn: () => void) {
+  const mq = window.matchMedia(NARROW_QUERY)
+  mq.addEventListener('change', fn)
+  return () => mq.removeEventListener('change', fn)
+}
+const isNarrow = () => window.matchMedia(NARROW_QUERY).matches
+
 export default function StatsOverview({ records }: { records: MovieRecord[] }) {
+  // 手机宽度：横向条形图的名称列收窄并截断，避免把柱条挤没、撑出横向滚动
+  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow)
+  const clipLabel = (v: string) => (narrow && v.length > 8 ? v.slice(0, 7) + '…' : v)
   const [year, setYear] = useState('all')
   const isAll = year === 'all'
   const { isDark } = useTheme()
@@ -108,8 +119,8 @@ export default function StatsOverview({ records }: { records: MovieRecord[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="whitespace-nowrap text-sm font-medium text-muted-foreground">
           {isAll ? '全部年份的观影统计' : `${year} 年的观影统计`}
         </h2>
         <div className="flex items-center gap-2">
@@ -215,12 +226,12 @@ export default function StatsOverview({ records }: { records: MovieRecord[] }) {
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-foreground">常去影院 TOP 10</CardTitle>
           </CardHeader>
-          <CardContent className="h-72">
+          <CardContent className="h-72 px-3 sm:px-6">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={cinemas} layout="vertical" margin={{ top: 0, right: 32, left: 8, bottom: 0 }}>
+              <BarChart data={cinemas} layout="vertical" margin={{ top: 0, right: 28, left: narrow ? 0 : 8, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} horizontal={false} />
                 <XAxis type="number" tick={{ fill: pal.tick, fontSize: 12 }} axisLine={false} tickLine={false} />
-                <YAxis type="category" dataKey="name" width={170} tick={{ fill: pal.tickStrong, fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis type="category" dataKey="name" width={narrow ? 104 : 170} tick={{ fill: pal.tickStrong, fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={clipLabel} />
                 <Tooltip {...TT} cursor={{ fill: pal.cursor }} formatter={(v: number, _n, item) => [`${v} 场`, (item as { payload?: { full?: string } })?.payload?.full ?? '']} />
                 <Bar dataKey="value" fill="#38bdf8" radius={[0, 4, 4, 0]} maxBarSize={18}>
                   <LabelList dataKey="value" position="right" fill={pal.tick} fontSize={11} />
@@ -252,13 +263,13 @@ export default function StatsOverview({ records }: { records: MovieRecord[] }) {
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-foreground">{year} 年二刷的影片</CardTitle>
             </CardHeader>
-            <CardContent className="h-72">
+            <CardContent className="h-72 px-3 sm:px-6">
               {rewatched.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={rewatched} layout="vertical" margin={{ top: 0, right: 32, left: 8, bottom: 0 }}>
+                  <BarChart data={rewatched} layout="vertical" margin={{ top: 0, right: 28, left: narrow ? 0 : 8, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={pal.grid} horizontal={false} />
                     <XAxis type="number" allowDecimals={false} tick={{ fill: pal.tick, fontSize: 12 }} axisLine={false} tickLine={false} />
-                    <YAxis type="category" dataKey="name" width={170} tick={{ fill: pal.tickStrong, fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis type="category" dataKey="name" width={narrow ? 104 : 170} tick={{ fill: pal.tickStrong, fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={clipLabel} />
                     <Tooltip {...TT} cursor={{ fill: pal.cursor }} formatter={(v: number) => [`${v} 次`, '观看']} />
                     <Bar dataKey="value" fill="#f59e0b" radius={[0, 4, 4, 0]} maxBarSize={18}>
                       <LabelList dataKey="value" position="right" fill={pal.tick} fontSize={11} />

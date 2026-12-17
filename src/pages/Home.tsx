@@ -10,6 +10,10 @@ import {
 import { Toaster, toast } from 'sonner'
 import { useMovies, exportJson, exportCsv, LAST_EXPORT_KEY } from '@/hooks/useMovies'
 import { useTheme, type ThemePref } from '@/hooks/useTheme'
+import { isNativeShell } from '@/lib/platform'
+import { loadSyncConfig } from '@/lib/webdav'
+import { setKeyInvalidHandler } from '@/lib/tmdb'
+import SyncButton from '@/sections/SyncButton'
 
 // 各区块按需加载：图表（recharts）、日历、识别等重依赖不进首屏主包
 const StatsOverview = lazy(() => import('@/sections/StatsOverview'))
@@ -31,12 +35,14 @@ import { SchemaTooNewError, sanitizeRecords, snapshotRecords } from '@/lib/recor
 import { version } from '../../package.json'
 
 export default function Home() {
-  const { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount, sync, syncing } = useMovies()
+  const { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount, sync, syncing, lastSync, syncError } = useMovies()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<MovieRecord | null>(null)
   const [deleting, setDeleting] = useState<MovieRecord | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsFocusSync, setSettingsFocusSync] = useState(false)
+  const openSettings = (focusSync = false) => { setSettingsFocusSync(focusSync); setSettingsOpen(true) }
   const [importList, setImportList] = useState<MovieRecord[] | null>(null)
   // 弹窗首次打开时才挂载（触发懒加载），之后保持挂载以保留关闭动画
   const [formMounted, setFormMounted] = useState(false)
@@ -45,6 +51,12 @@ export default function Home() {
   if (settingsOpen && !settingsMounted) setSettingsMounted(true)
   const [tab, setTab] = useState('overview')
   const { theme, preference, setPreference } = useTheme()
+  const native = isNativeShell()
+  // 原生 App 总能同步（直连 WebDAV），按钮常驻；网页版只有配置过同步（部署启用了代理）才显示
+  const showSync = native || !!loadSyncConfig()
+  useEffect(() => {
+    setKeyInvalidHandler(() => toast.error('TMDB API Key 无效，请在设置中检查', { duration: 5000 }))
+  }, [])
   const [themeMenuOpen, setThemeMenuOpen] = useState(false)
   const [bannerDismissed, setBannerDismissed] = useState(false)
   const [demoDismissed, setDemoDismissed] = useState(false)
@@ -214,8 +226,8 @@ export default function Home() {
             </Button>
             <Popover open={dataMenuOpen} onOpenChange={setDataMenuOpen}>
               <PopoverTrigger asChild>
-                <Button variant="outline" className={btnCls}>
-                  <Database className="mr-1.5 h-4 w-4" />数据<ChevronDown className="ml-1 h-3.5 w-3.5 opacity-60" />
+                <Button variant="outline" className={btnCls} title="数据" aria-label="数据">
+                  <Database className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">数据</span><ChevronDown className="ml-1 h-3.5 w-3.5 opacity-60" />
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-52 border-border p-1">
@@ -228,7 +240,17 @@ export default function Home() {
                 </>}
               </PopoverContent>
             </Popover>
-            <Button variant="outline" size="icon" className={btnCls} title="设置" onClick={() => setSettingsOpen(true)}>
+            {showSync && (
+              <SyncButton
+                className={btnCls}
+                sync={sync}
+                syncing={syncing}
+                lastSync={lastSync}
+                syncError={syncError}
+                onNeedSetup={() => openSettings(true)}
+              />
+            )}
+            <Button variant="outline" size="icon" className={btnCls} title="设置" onClick={() => openSettings()}>
               <Settings className="h-4 w-4" />
             </Button>
             <Popover open={themeMenuOpen} onOpenChange={setThemeMenuOpen}>
@@ -269,8 +291,10 @@ export default function Home() {
             <Info className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
             <span className="flex-1 text-foreground">
               {lastExport === 0
-                ? '你的观影数据只保存在这个浏览器里，还没有导出过备份。清除浏览器数据会导致记录丢失。'
-                : `距上次导出备份已超过 30 天，建议导出一份最新备份。`}
+                ? native
+                  ? '你的观影数据只保存在这台设备上，还没有备份过。建议开启 WebDAV 同步，或导出一份 JSON 备份。'
+                  : '你的观影数据只保存在这个浏览器里，还没有导出过备份。清除浏览器数据会导致记录丢失。'
+                : `距上次备份已超过 30 天，建议导出一份最新备份。`}
             </span>
             <Button size="sm" className="bg-amber-500 text-stone-950 hover:bg-amber-400" onClick={handleExportJson}>
               立即导出
@@ -327,14 +351,16 @@ export default function Home() {
             </TabsContent>
             <TabsContent value="posters">
               <Suspense fallback={<SectionFallback />}>
-                <PosterWall records={records} onNeedSettings={() => setSettingsOpen(true)} />
+                <PosterWall records={records} onNeedSettings={() => openSettings()} />
               </Suspense>
             </TabsContent>
           </Tabs>
         )}
 
         <footer className="mt-10 border-t border-border/60 pt-4 text-xs text-muted-foreground">
-          数据只保存在当前浏览器，清除浏览器数据或换设备前，请先在「数据」菜单中导出 JSON。
+          {native
+            ? '数据保存在这台设备上；开启 WebDAV 同步后会加密备份到你的网盘，也可在「数据」菜单导出 JSON。'
+            : '数据只保存在当前浏览器，清除浏览器数据或换设备前，请先在「数据」菜单中导出 JSON。'}
           <span className="ml-2 text-muted-foreground/60">观影数据库 v{version}</span>
         </footer>
       </div>
@@ -345,14 +371,14 @@ export default function Home() {
         onOpenChange={setFormOpen}
         initial={editing}
         onSubmit={handleSubmit}
-        onNeedSettings={() => setSettingsOpen(true)}
+        onNeedSettings={() => openSettings()}
         suggestRegion={suggestRegion}
         regions={regionOptions}
         cinemas={cinemaOptions}
         suggestHalls={suggestHalls}
         findDuplicate={findDuplicate}
       />}
-      {settingsMounted && <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} sync={sync} syncing={syncing} />}
+      {settingsMounted && <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} sync={sync} syncing={syncing} focusSync={settingsFocusSync} />}
       </Suspense>
 
       <AlertDialog open={!!deleting} onOpenChange={v => !v && setDeleting(null)}>

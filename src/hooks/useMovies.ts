@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import baseData from '@/data/movies.json'
 import type { MovieRecord, MovieDraft } from '@/types/movie'
 import { learnRegionMap } from '@/types/movie'
-import { SCHEMA_VERSION, deriveYear, mergeInto, mergeSnapshots, newId, parseStored, replaceWith, sanitizeRecords, snapshotKey, stampChanges } from '@/lib/records'
-import type { Snapshot } from '@/lib/records'
+import { SCHEMA_VERSION, deriveYear, mergeInto, mergeSnapshots, newId, parseStored, replaceWith, sanitizeRecords, snapshotKey, stampChanges, syncPayloadKey } from '@/lib/records'
+import type { Snapshot, SyncPayload } from '@/lib/records'
+import { getPosterEntries, mergePosterEntries, replacePosterEntries, subscribePosters } from '@/lib/tmdb'
 import { LAST_SYNC_KEY, loadSyncConfig, syncNow as davSyncNow } from '@/lib/webdav'
 import { downloadFile, todayStamp } from '@/lib/download'
 
@@ -76,9 +77,18 @@ export function useMovies() {
   const lastSyncedKey = useRef<string | null>(null)
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [syncing, setSyncing] = useState(false)
+  /** 上次同步成功时间（顶栏同步按钮显示用） */
+  const [lastSync, setLastSync] = useState(() => Number(localStorage.getItem(LAST_SYNC_KEY)) || 0)
+  /** 最近一次同步失败的原因；成功后清空 */
+  const [syncError, setSyncError] = useState<string | null>(null)
 
-  /** 同步输入：演示数据视为空（新设备配置同步后，远端数据合并进来自然取代 demo） */
-  const syncInputOf = useCallback((snap: Snapshot) => (snap === BASE_SNAPSHOT ? EMPTY_SNAPSHOT : snap), [])
+  // 海报匹配也参与同步：变化时同样触发自动同步
+  const posterEntries = useSyncExternalStore(subscribePosters, getPosterEntries)
+
+  /** 同步输入：演示数据视为空（新设备配置同步后，远端数据合并进来自然取代 demo）；海报从共享缓存拼进来 */
+  const syncInputOf = useCallback((snap: Snapshot): SyncPayload => (
+    { ...(snap === BASE_SNAPSHOT ? EMPTY_SNAPSHOT : snap), posters: getPosterEntries() }
+  ), [])
 
   /** 应用合并结果：与当前本地再合并一次，保住同步进行期间的本地编辑；演示数据不混入 */
   const applySnapshot = useCallback((snap: Snapshot) => {
@@ -101,11 +111,22 @@ export function useMovies() {
         applySnapshot(merged)
         pulled = true
       }
-      lastSyncedKey.current = snapshotKey(merged)
+      // 海报：合并结果优先（含平局时的远端基准），再叠上同步期间本地新增的匹配
+      const posters = mergePosterEntries(merged.posters, getPosterEntries())
+      if (JSON.stringify(posters) !== JSON.stringify(getPosterEntries())) {
+        replacePosterEntries(posters)
+        pulled = true
+      }
+      lastSyncedKey.current = syncPayloadKey(merged)
       // 加密同步本身就是一份异地备份，刷新备份提醒计时
       markExported()
       try { localStorage.setItem(LAST_SYNC_KEY, String(Date.now())) } catch { /* ignore */ }
+      setLastSync(Date.now())
+      setSyncError(null)
       return { pulled }
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : '未知错误')
+      throw err
     } finally {
       syncInFlight.current = false
       setSyncing(false)
@@ -122,16 +143,18 @@ export function useMovies() {
         syncTimer.current = setTimeout(attempt, delay)
         return
       }
-      if (snapshotKey(syncInputOf(dbRef.current)) === lastSyncedKey.current) return
-      sync().catch(err => toast.error(`自动同步失败：${err instanceof Error ? err.message : '未知错误'}`))
+      if (syncPayloadKey(syncInputOf(dbRef.current)) === lastSyncedKey.current) return
+      sync().catch(err => {
+        toast.error(`自动同步失败：${err instanceof Error ? err.message : '未知错误'}`)
+      })
     }, delay)
   }, [sync, syncInputOf])
 
-  // 数据变化（含首次加载）后调度自动同步；指纹干净（同步应用的成果）时不调度
+  // 数据或海报变化（含首次加载）后调度自动同步；指纹干净（同步应用的成果）时不调度
   useEffect(() => {
-    if (snapshotKey(syncInputOf(db)) === lastSyncedKey.current) return
+    if (syncPayloadKey(syncInputOf(db)) === lastSyncedKey.current) return
     scheduleAutoSync()
-  }, [db, scheduleAutoSync, syncInputOf])
+  }, [db, posterEntries, scheduleAutoSync, syncInputOf])
 
   useEffect(() => {
     if (db === BASE_SNAPSHOT) return
@@ -142,7 +165,7 @@ export function useMovies() {
       // 存储空间满 / 隐私模式禁用：内存中的数据仍可用，提醒用户尽快导出
       if (!warnedRef.current) {
         warnedRef.current = true
-        toast.error('浏览器存储写入失败，本次修改刷新后会丢失，请立即导出 JSON 备份', { duration: 10000 })
+        toast.error('本地存储写入失败，本次修改重启后会丢失，请立即导出 JSON 备份', { duration: 10000 })
       }
     }
   }, [db])
@@ -220,7 +243,7 @@ export function useMovies() {
     else setRecords(() => snapshot)
   }, [resetToBase, setRecords])
 
-  return { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount: base.length, sync, syncing }
+  return { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount: base.length, sync, syncing, lastSync, syncError }
 }
 
 export function exportJson(records: MovieRecord[]) {

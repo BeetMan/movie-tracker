@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
-import { LAST_SYNC_KEY, probeSyncEnabled, type SyncConfig } from '@/lib/webdav'
+import { LAST_SYNC_KEY, fmtSyncTime, probeSyncEnabled, type SyncConfig } from '@/lib/webdav'
 import { canDirectDAV } from '@/lib/platform'
 import { CloudUpload, Loader2 } from 'lucide-react'
 
@@ -15,15 +15,6 @@ interface Props {
   /** 「立即同步」：父组件负责先落盘当前表单值再执行同步 */
   onSyncNow: () => void
   syncing: boolean
-}
-
-function fmtTime(ts: number): string {
-  if (!ts) return ''
-  const min = Math.round((Date.now() - ts) / 60000)
-  if (min < 1) return '刚刚'
-  if (min < 60) return `${min} 分钟前`
-  if (min < 60 * 24) return `${Math.round(min / 60)} 小时前`
-  return new Date(ts).toLocaleDateString()
 }
 
 /**
@@ -46,7 +37,7 @@ export default function SyncSettings({ config, onChange, onSyncNow, syncing }: P
   const lastSync = Number(localStorage.getItem(LAST_SYNC_KEY)) || 0
 
   return (
-    <div className="border-t border-border pt-4">
+    <div id="sync-settings" className="scroll-mt-4 border-t border-border pt-4">
       <Label className="mb-1.5 block text-xs text-muted-foreground">多设备同步（WebDAV）</Label>
       {!available && !canDirectDAV() && (
         <p className="mb-2 rounded border border-amber-500/40 bg-amber-400/10 px-2.5 py-1.5 text-xs leading-relaxed text-foreground">
@@ -87,7 +78,10 @@ export default function SyncSettings({ config, onChange, onSyncNow, syncing }: P
           autoComplete="off"
         />
         <p className="text-xs leading-relaxed text-muted-foreground">
-          数据用加密口令在本地加密后才上传，网盘与中转服务器都看不到内容；口令只存在浏览器里，丢失后远端数据无法找回。坚果云用户请在「账户信息 → 安全选项」生成应用密码。
+          {canDirectDAV()
+            ? '数据用加密口令在本机加密后才上传，网盘看不到内容；口令只存在这台设备上，丢失后远端数据无法找回。'
+            : '数据用加密口令在本地加密后才上传，网盘与中转服务器都看不到内容；口令只存在浏览器里，丢失后远端数据无法找回。'}
+          坚果云用户请在「账户信息 → 安全选项」生成应用密码。
         </p>
         <div className="flex items-center justify-between gap-3">
           <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
@@ -110,7 +104,7 @@ export default function SyncSettings({ config, onChange, onSyncNow, syncing }: P
           </Button>
         </div>
         {lastSync > 0 && (
-          <p className="text-xs text-muted-foreground/80">上次同步成功：{fmtTime(lastSync)}</p>
+          <p className="text-xs text-muted-foreground/80">上次同步成功：{fmtSyncTime(lastSync)}</p>
         )}
       </div>
     </div>

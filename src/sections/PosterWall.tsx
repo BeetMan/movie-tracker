@@ -8,8 +8,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { MovieRecord } from '@/types/movie'
 import {
-  cacheKey, getPosterCache, getTmdbKey, savePosterCache, subscribePosters,
-  pickBest, posterUrl, searchMovie,
+  cacheKey, ensurePosters, findPoster, getPosterCache, getTmdbKey, isMatchingPosters, setPosterMatches,
+  subscribeMatching, subscribePosters, posterUrl, searchMovie,
   type PosterMatch,
 } from '@/lib/tmdb'
 
@@ -26,12 +26,10 @@ interface Props {
   onNeedSettings: () => void
 }
 
-const CONCURRENCY = 3
-
 export default function PosterWall({ records, onNeedSettings }: Props) {
   const [year, setYear] = useState('all')
   const cache = useSyncExternalStore(subscribePosters, getPosterCache)
-  const [fetching, setFetching] = useState(false)
+  const fetching = useSyncExternalStore(subscribeMatching, isMatchingPosters)
   const [rematch, setRematch] = useState<FilmEntry | null>(null)
   const key = getTmdbKey()
 
@@ -57,45 +55,9 @@ export default function PosterWall({ records, onNeedSettings }: Props) {
     [films, year, records]
   )
 
-  // 自动匹配缺失的海报（并发 3，失败不写缓存以便下次重试）
+  // 自动匹配缺失的海报（共享队列：与全部记录页不重复请求，失败不写缓存以便下次重试）
   useEffect(() => {
-    if (!key) return
-    const missing = shown.filter(f => !(cacheKey(f.title, f.year) in getPosterCache()))
-    if (missing.length === 0) return
-    let cancelled = false
-    ;(async () => {
-      setFetching(true)
-      for (let i = 0; i < missing.length && !cancelled; i += CONCURRENCY) {
-        const batch = missing.slice(i, i + CONCURRENCY)
-        const results = await Promise.all(
-          batch.map(f =>
-            searchMovie(f.title, f.year, key)
-              .then(cands => ({ k: cacheKey(f.title, f.year), match: pickBest(cands) }))
-              .catch(e => {
-                if (e instanceof Error && e.message === 'TMDB_KEY_INVALID') throw e
-                return null // 网络等错误不缓存，下次进页面重试
-              })
-          )
-        )
-        if (cancelled) return
-        const next = { ...getPosterCache() }
-        for (const r of results) if (r) next[r.k] = r.match
-        savePosterCache(next)
-      }
-      if (!cancelled) setFetching(false)
-    })().catch(e => {
-      if (!cancelled) {
-        setFetching(false)
-        if (e instanceof Error && e.message === 'TMDB_KEY_INVALID') {
-          toast.error('TMDB API Key 无效，请在设置中检查', { duration: 5000 })
-        }
-      }
-    })
-    return () => {
-      cancelled = true
-      // 被新一轮匹配取代时先复位；若新一轮无缺失海报，不会再有人把它关掉
-      setFetching(false)
-    }
+    if (key) ensurePosters(shown)
   }, [key, shown])
 
   if (!key) {
@@ -137,14 +99,14 @@ export default function PosterWall({ records, onNeedSettings }: Props) {
           <PosterCell
             key={f.title}
             film={f}
-            match={cache[cacheKey(f.title, f.year)]}
+            match={findPoster(cache, f.title, f.year)}
             onClick={() => setRematch(f)}
           />
         ))}
       </div>
 
       <p className="text-xs text-muted-foreground/70">
-        点错配的影片可手动换海报；海报数据来自 TMDB，匹配结果缓存在本地浏览器。
+        点错配的影片可手动换海报；海报数据来自 TMDB，匹配结果会随 WebDAV 同步到其他设备。
       </p>
 
       <RematchDialog
@@ -152,7 +114,7 @@ export default function PosterWall({ records, onNeedSettings }: Props) {
         apiKey={key}
         onClose={() => setRematch(null)}
         onPick={match => {
-          if (rematch) savePosterCache({ ...getPosterCache(), [cacheKey(rematch.title, rematch.year)]: match })
+          if (rematch) setPosterMatches({ [cacheKey(rematch.title, rematch.year)]: match }, true)
           setRematch(null)
         }}
       />

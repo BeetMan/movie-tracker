@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ArrowUpDown, ImageDown, Loader2, Pencil, Search, Trash2, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { MovieRecord } from '@/types/movie'
 import { formatCategory, brandColor, formatPrice } from '@/types/movie'
-import { findPoster, getPosterCache, posterUrl, subscribePosters } from '@/lib/tmdb'
+import { ensurePosters, findPoster, getPosterCache, posterUrl, subscribePosters } from '@/lib/tmdb'
 import { downloadFile } from '@/lib/download'
 import { sortRecords, type SortKey } from '@/lib/records'
 
@@ -39,7 +39,7 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [regionInput, setRegionInput] = useState('')
   const [confirmDel, setConfirmDel] = useState(false)
-  // 海报缓存（海报墙抓到的结果实时同步过来；未匹配过的影片不显示占位）
+  // 海报缓存（与海报墙共享；未匹配过的影片不显示占位）
   const posters = useSyncExternalStore(subscribePosters, getPosterCache)
   // 票根分享卡片
   const [share, setShare] = useState<{ record: MovieRecord; dataUrl: string } | null>(null)
@@ -95,7 +95,21 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const cur = Math.min(page, pages)
-  const slice = filtered.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE)
+  const slice = useMemo(() => filtered.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE), [filtered, cur])
+
+  // 每部影片最早观看的年份：与海报墙用同一个匹配 key，两边不重复搜索
+  const firstYear = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const r of records) {
+      const y = m.get(r.title)
+      if (y === undefined || r.year < y) m.set(r.title, r.year)
+    }
+    return m
+  }, [records])
+  // 当前页缺海报的影片自动排队匹配（没填 TMDB Key 时不动作）
+  useEffect(() => {
+    ensurePosters(slice.map(r => ({ title: r.title, year: firstYear.get(r.title) ?? r.year })))
+  }, [slice, firstYear])
 
   // 剔除已不存在的 id（例如撤销恢复、外部导入后选择集过期）
   const validSelected = useMemo(() => {
@@ -147,8 +161,9 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-52 flex-1">
+      {/* 手机：搜索独占一行，筛选两两一行；更宽时一行排开 */}
+      <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+        <div className="relative col-span-2 min-w-52 sm:flex-1">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             id="records-search"
@@ -159,35 +174,35 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
           />
         </div>
         <Select value={year} onValueChange={v => { setYear(v); setPage(1) }}>
-          <SelectTrigger className={`w-28 ${selectCls}`}><SelectValue placeholder="年份" /></SelectTrigger>
+          <SelectTrigger className={`w-full sm:w-28 ${selectCls}`}><SelectValue placeholder="年份" /></SelectTrigger>
           <SelectContent className="border-input bg-popover text-popover-foreground">
             <SelectItem value="all">全部年份</SelectItem>
             {years.map(y => <SelectItem key={y} value={String(y)}>{y} 年</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={region} onValueChange={v => { setRegion(v); setCinema('all'); setPage(1) }}>
-          <SelectTrigger className={`w-28 ${selectCls}`}><SelectValue placeholder="地区" /></SelectTrigger>
+          <SelectTrigger className={`w-full sm:w-28 ${selectCls}`}><SelectValue placeholder="地区" /></SelectTrigger>
           <SelectContent className="border-input bg-popover text-popover-foreground">
             <SelectItem value="all">全部地区</SelectItem>
             {regions.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={cat} onValueChange={v => { setCat(v); setPage(1) }}>
-          <SelectTrigger className={`w-36 ${selectCls}`}><SelectValue placeholder="制式" /></SelectTrigger>
+          <SelectTrigger className={`w-full sm:w-36 ${selectCls}`}><SelectValue placeholder="制式" /></SelectTrigger>
           <SelectContent className="border-input bg-popover text-popover-foreground">
             <SelectItem value="all">全部制式</SelectItem>
             {cats.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={cinema} onValueChange={v => { setCinema(v); setPage(1) }}>
-          <SelectTrigger className={`w-56 ${selectCls}`}><SelectValue placeholder="影院" /></SelectTrigger>
+          <SelectTrigger className={`w-full sm:w-56 ${selectCls}`}><SelectValue placeholder="影院" /></SelectTrigger>
           <SelectContent className="max-h-72 border-input bg-popover text-popover-foreground">
             <SelectItem value="all">全部影院</SelectItem>
             {cinemas.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
           </SelectContent>
         </Select>
         {hasFilter && (
-          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={clearFilters}>
+          <Button variant="ghost" size="sm" className="col-span-2 justify-self-start text-muted-foreground hover:text-foreground" onClick={clearFilters}>
             <X className="mr-1 h-3.5 w-3.5" />清除筛选
           </Button>
         )}
@@ -288,7 +303,8 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
 
       {/* 桌面端：表格 */}
       <div className="hidden overflow-x-auto rounded-lg border border-border md:block">
-        <table className="w-full min-w-[900px] text-sm">
+        {/* 不到 xl（桌面窗口拉窄）时收起「影厅 / 座位」「备注」两列，内容并入影院、影片单元格，避免横向滚动藏住票价和操作 */}
+        <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/60 text-left text-xs text-muted-foreground">
               <th className="w-10 px-3 py-2.5">
@@ -303,9 +319,9 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
               <Th label="日期" k="date" sortKey={sortKey} desc={sortDesc} onSort={toggleSort} className="px-3 py-2.5" />
               <th className="px-3 py-2.5 font-medium">制式</th>
               <th className="px-3 py-2.5 font-medium">影院</th>
-              <th className="px-3 py-2.5 font-medium">影厅 / 座位</th>
+              <th className="hidden px-3 py-2.5 font-medium xl:table-cell">影厅 / 座位</th>
               <Th label="票价" k="price" sortKey={sortKey} desc={sortDesc} onSort={toggleSort} className="px-3 py-2.5 text-right" />
-              <th className="px-3 py-2.5 font-medium">备注</th>
+              <th className="hidden px-3 py-2.5 font-medium xl:table-cell">备注</th>
               <th className="w-20 px-3 py-2.5 font-medium">操作</th>
             </tr>
           </thead>
@@ -320,12 +336,13 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
                     className="border-input data-[state=checked]:border-amber-500 data-[state=checked]:bg-amber-500 data-[state=checked]:text-stone-950"
                   />
                 </td>
-                <td className="max-w-56 px-3 py-2.5">
+                <td className="max-w-44 px-3 py-2.5 xl:max-w-56">
                   <div className="flex items-center gap-2.5">
                     <PosterThumb record={r} posters={posters} className="h-12 w-8" />
                     <div className="min-w-0">
                       <div className="truncate font-medium text-foreground" title={r.title}>{r.title}</div>
                       {r.special && <Badge variant="outline" className="mt-0.5 border-amber-500/40 text-[10px] text-amber-600 dark:text-amber-400">{r.special}</Badge>}
+                      {r.note && <div className="truncate text-[11px] text-muted-foreground/70 xl:hidden" title={r.note}>{r.note}</div>}
                     </div>
                   </div>
                 </td>
@@ -341,17 +358,20 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
                     )
                   })()}
                 </td>
-                <td className="max-w-52 px-3 py-2.5">
+                <td className="max-w-44 px-3 py-2.5 xl:max-w-52">
                   <div className="truncate" title={r.cinema}>{r.cinema || '—'}</div>
-                  <div className="text-[10px] text-muted-foreground/70">{r.region}</div>
+                  <div className="truncate text-[10px] text-muted-foreground/70">
+                    {r.region}
+                    <span className="xl:hidden">{[r.hall, r.seat].filter(Boolean).map(x => ` · ${x}`).join('')}</span>
+                  </div>
                 </td>
-                <td className="max-w-44 px-3 py-2.5 text-muted-foreground">
+                <td className="hidden max-w-44 px-3 py-2.5 text-muted-foreground xl:table-cell">
                   <div className="truncate" title={`${r.hall} ${r.seat}`}>{r.hall || '—'}{r.seat ? ` · ${r.seat}` : ''}</div>
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
                   {r.price !== null ? formatPrice(r.price, r.currency) : <span className="text-muted-foreground/50">—</span>}
                 </td>
-                <td className="max-w-32 px-3 py-2.5">
+                <td className="hidden max-w-32 px-3 py-2.5 xl:table-cell">
                   <div className="truncate text-muted-foreground" title={r.note ?? ''}>{r.note || ''}</div>
                 </td>
                 <td className="px-3 py-2.5">

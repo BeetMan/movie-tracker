@@ -31,3 +31,8 @@ export function isNativeShell(): boolean {
 export function canDirectDAV(): boolean {
   return isNativeShell()
 }
+
+/** 文案里「数据存在哪」的说法：原生 App 说「这台设备」，网页说「这个浏览器」 */
+export function localPlace(): string {
+  return isNativeShell() ? '这台设备' : '这个浏览器'
+}
