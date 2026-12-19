@@ -109,18 +109,44 @@ export interface Tombstone {
   deletedAt: number
 }
 
+interface CinemaCorrection {
+  updatedAt: number
+  location?: { name: string; address: string; latitude: number; longitude: number }
+}
+type CinemaCorrections = Record<string, CinemaCorrection>
+
 /**
  * 数据快照：本地存储（movie-db-v2）与同步文件共用的格式。
  * 手动导出的 JSON 备份仍是纯记录数组，保证旧版本也能导入。
  */
 export interface Snapshot {
+  cinemaCorrections?: CinemaCorrections
   schema: number
   records: MovieRecord[]
   tombstones: Tombstone[]
 }
 
-/** 当前快照格式版本；读到更高版本说明是新版客户端写的，旧客户端应只读不写 */
+/** 不含影院校正时沿用 schema 3，手动校正与清除记录需要 schema 4 */
 export const SCHEMA_VERSION = 3
+const LOCATION_SCHEMA = 4
+
+function locationFields(entries?: CinemaCorrections) {
+  return entries && Object.keys(entries).length
+    ? { schema: LOCATION_SCHEMA, cinemaCorrections: entries }
+    : { schema: SCHEMA_VERSION }
+}
+
+function readCorrections(raw: unknown): CinemaCorrections | undefined {
+  if (raw == null) return
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('NOT_SNAPSHOT')
+  for (const entry of Object.values(raw)) {
+    if (!Number.isFinite(entry?.updatedAt)) throw new Error('NOT_SNAPSHOT')
+    const p = entry.location
+    if (p != null && (typeof p.name !== 'string' || typeof p.address !== 'string' ||
+      !Number.isFinite(p.latitude) || !Number.isFinite(p.longitude))) throw new Error('NOT_SNAPSHOT')
+  }
+  return raw as CinemaCorrections
+}
 
 export class SchemaTooNewError extends Error {
   readonly schema: number
@@ -151,7 +177,8 @@ export function parseSnapshot(raw: unknown): Snapshot {
   if (Array.isArray(raw)) return { schema: SCHEMA_VERSION, records: sanitizeRecords(raw).records, tombstones: [] }
   const records = sanitizeRecords(snapshotRecords(raw)).records
   const tombstones = sanitizeTombstones((raw as Record<string, unknown>).tombstones, new Set(records.map(r => r.id)))
-  return { schema: SCHEMA_VERSION, records, tombstones }
+  const corrections = readCorrections((raw as Record<string, unknown>).cinemaCorrections)
+  return { ...locationFields(corrections), records, tombstones }
 }
 
 /** 从快照文件里取出原始记录数组（不清洗），版本过新抛 SchemaTooNewError，不是快照抛 NOT_SNAPSHOT */
@@ -160,7 +187,7 @@ export function snapshotRecords(raw: unknown): unknown[] {
   const o = raw as Record<string, unknown>
   const schema = num(o.schema)
   if (schema === null || !Array.isArray(o.records)) throw new Error('NOT_SNAPSHOT')
-  if (schema > SCHEMA_VERSION) throw new SchemaTooNewError(schema)
+  if (schema > LOCATION_SCHEMA) throw new SchemaTooNewError(schema)
   return o.records
 }
 
@@ -192,7 +219,7 @@ export function stampChanges(prev: Snapshot, next: MovieRecord[], now: number): 
   for (const r of prev.records) {
     if (!nextIds.has(r.id)) tombstones.push({ id: r.id, deletedAt: now })
   }
-  return { schema: SCHEMA_VERSION, records, tombstones }
+  return { ...locationFields(prev.cinemaCorrections), records, tombstones }
 }
 
 /** 两个版本谁胜出：修改时间新的胜；时间相同时按内容比较，保证各设备合并结果一致 */
@@ -223,7 +250,11 @@ export function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
     records.push(r)
   }
   const tombstones = [...dead].map(([id, deletedAt]) => ({ id, deletedAt }))
-  return { schema: SCHEMA_VERSION, records, tombstones }
+  const corrections = { ...a.cinemaCorrections }
+  for (const [key, entry] of Object.entries(b.cinemaCorrections ?? {})) {
+    if (!corrections[key] || entry.updatedAt > corrections[key].updatedAt) corrections[key] = entry
+  }
+  return { ...locationFields(corrections), records, tombstones }
 }
 
 /**
@@ -234,7 +265,8 @@ export function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
 export function snapshotKey(s: Snapshot): string {
   const recs = s.records.map(r => `${r.id}=${r.updatedAt}`).sort()
   const tombs = s.tombstones.map(t => `${t.id}~${t.deletedAt}`).sort()
-  return recs.join(',') + '|' + tombs.join(',')
+  const locations = Object.entries(s.cinemaCorrections ?? {}).map(([key, e]) => `${key}=${e.updatedAt}`).sort()
+  return recs.join(',') + '|' + tombs.join(',') + '|' + locations.join(',')
 }
 
 /**

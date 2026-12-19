@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   sanitizeRecord, sanitizeRecords, parseStored, parseSnapshot, snapshotRecords, stampChanges, mergeSnapshots,
-  mergeInto, replaceWith, deriveYear, sortRecords, newId, SchemaTooNewError, SCHEMA_VERSION,
+  parseSyncPayload, mergeSyncPayloads, syncPayloadKey, mergeInto, replaceWith, deriveYear, sortRecords, newId, SchemaTooNewError, SCHEMA_VERSION,
 } from '@/lib/records'
 import type { Snapshot } from '@/lib/records'
 import type { MovieRecord } from '@/types/movie'
@@ -117,7 +117,7 @@ describe('parseSnapshot（v1 → v2 迁移）', () => {
     expect(s.tombstones).toEqual([{ id: 'b', deletedAt: 9 }])
   })
   it('版本过新抛 SchemaTooNewError', () => {
-    expect(() => parseSnapshot({ schema: 4, records: [] })).toThrow(SchemaTooNewError)
+    expect(() => parseSnapshot({ schema: 5, records: [] })).toThrow(SchemaTooNewError)
   })
   it('不是快照抛错', () => {
     expect(() => parseSnapshot({ records: [] })).toThrow()
@@ -276,4 +276,20 @@ describe('sortRecords', () => {
     sortRecords(list, 'price', true)
     expect(ids(list)).toEqual(before)
   })
+})
+
+it('影院校正随本地编辑保存，清除后不会被旧快照恢复', () => {
+  const key = '深圳\n万达影城'
+  const location = { name: '万达影城', address: '深圳', latitude: 22.5, longitude: 114 }
+  const original = parseSyncPayload({ schema: 4, records: [], cinemaCorrections: {
+    [key]: { updatedAt: 10, location },
+  } })
+  const edited = stampChanges(original, [rec({})], 12)
+  expect(parseStored(JSON.stringify(edited))?.cinemaCorrections?.[key].location).toEqual(location)
+  const reset = parseSyncPayload({ schema: 4, records: [], cinemaCorrections: { [key]: { updatedAt: 20 } } })
+  expect(syncPayloadKey(reset)).not.toEqual(syncPayloadKey(original))
+  for (const merged of [mergeSyncPayloads(reset, original), mergeSyncPayloads(original, reset)]) {
+    expect(merged.schema).toBe(4)
+    expect(merged.cinemaCorrections?.[key]).toEqual({ updatedAt: 20 })
+  }
 })

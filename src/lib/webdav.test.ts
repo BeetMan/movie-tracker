@@ -64,6 +64,22 @@ const match = (id: number) => ({ id, poster: `/p${id}.jpg`, title: `片${id}`, y
 beforeEach(() => store.clear())
 
 describe('syncNow', () => {
+  it('网页版上传新场次时保留移动端的手动位置和清除记录', async () => {
+    const { files } = fakeDavServer()
+    const cinemaCorrections = {
+      '深圳\n万象影城': { updatedAt: 10, location: { name: '万象影城', address: '深圳市', latitude: 22.5, longitude: 114 } },
+      '广州\n万达影城': { updatedAt: 20 },
+    }
+    const remote = { ...snap([]), schema: 4, cinemaCorrections }
+    files.set(FILE_URL, await encryptText(JSON.stringify(remote), '口令'))
+    await syncNow(config, snap([rec({ id: 'a', updatedAt: 30 })]))
+    const uploaded = JSON.parse(await decryptText(files.get(FILE_URL)!, '口令')) as SyncPayload
+    expect(uploaded.schema).toBe(4)
+    expect(uploaded.cinemaCorrections).toEqual(cinemaCorrections)
+    expect(uploaded.records[0].id).toBe('a')
+  })
+
+
   it('首次同步（远端 404）：直接上传本地快照，文件已加密', async () => {
     const { files } = fakeDavServer()
     const local = snap([rec({ id: 'a', updatedAt: 100 })])
