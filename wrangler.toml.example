@@ -25,5 +25,6 @@ directory = "./dist-cf"
 binding = "ASSETS"
 # SPA 回退：未知路径返回 index.html
 not_found_handling = "single-page-application"
-# 让隐私政策静态页先走 Worker，避免浏览器导航请求（Sec-Fetch-Mode: navigate）被 SPA 回退成 index.html
-run_worker_first = ["/movie/privacy", "/movie/privacy/", "/movie/privacy.html"]
+# 子路径部署要让所有 /movie/* 请求先经过 Worker 剥掉前缀，再交给 ASSETS（隐私政策页依赖这一点，
+# 静态资源的 `assets/*.js` 也依赖它；只放行 privacy 会让资源先被 SPA 回退成 index.html）。
+run_worker_first = true
