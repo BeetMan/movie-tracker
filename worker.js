@@ -4,7 +4,7 @@
 import { handleDavProxy } from './davProxy.js'
 
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     const url = new URL(request.url)
     const base = env.BASE_PATH || '/movie'
     // /movie → 301 到 /movie/，规范 URL（相对路径资产、路由匹配都依赖它）
@@ -18,6 +18,18 @@ export default {
     if (url.pathname === '/dav-proxy') {
       return handleDavProxy(request, env)
     }
-    return env.ASSETS.fetch(new Request(url.toString(), request))
+    // 隐私政策静态页：构造不带 Sec-Fetch-Mode: navigate 的内部请求，避免被 SPA 回退拦成 index.html
+    if (url.pathname === '/privacy' || url.pathname === '/privacy/' || url.pathname === '/privacy.html') {
+      return env.ASSETS.fetch(new Request(new URL('/privacy', url.origin)))
+    }
+    const res = await env.ASSETS.fetch(new Request(url.toString(), request))
+    // Assets 对 .html 等路径会返回根相对跳转（如 /privacy），补回子路径前缀避免跳出 /movie
+    const loc = res.headers.get('Location')
+    if (res.status >= 300 && res.status < 400 && loc && loc.startsWith('/') && !loc.startsWith(base + '/')) {
+      const headers = new Headers(res.headers)
+      headers.set('Location', base + loc)
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
+    }
+    return res
   },
 }
