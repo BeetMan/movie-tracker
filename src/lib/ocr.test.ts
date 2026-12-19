@@ -67,6 +67,20 @@ describe('parseTicketText（本地 OCR 票面解析）', () => {
     expect(r.special).toBeNull()
   })
 
+  it('杜比全景声厅、IMAX 胶片与科教格式', () => {
+    const atmos = parseTicketText('某片 2026年1月1日 某影城 杜比全景声厅 3D', [])
+    expect(atmos.format).toBe('3D')
+    expect(atmos.special).toBe('杜比全景声厅')
+
+    const film = parseTicketText('奥本海默 2024年1月1日 某影城 IMAX 70mm 胶片', [])
+    expect(film.format).toBe('IMAX 70mm 胶片')
+    expect(film.special).toBe('IMAX GT 胶片')
+
+    const dome = parseTicketText('穹顶星空 2024年1月1日 天文馆 球幕影院 2D', [])
+    expect(dome.format).toBe('球幕 2D')
+    expect(dome.special).toBe('球幕影院')
+  })
+
   it('点映/路演等关键词进备注', () => {
     const r = parseTicketText('某片 2026年1月1日 某影城 超前点映场 主创路演', [])
     expect(r.note).toContain('点映')

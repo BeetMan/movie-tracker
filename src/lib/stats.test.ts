@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { byMonth, byYear, spendByCurrency, yoyCompare, dayCounts, topRewatched, topCinemas } from '@/lib/stats'
+import { byMonth, byYear, byFormat, overallStats, spendByCurrency, yoyCompare, dayCounts, activitySummary, topRewatched, topCinemas } from '@/lib/stats'
 import type { MovieRecord } from '@/types/movie'
 
 const rec = (over: Partial<MovieRecord>): MovieRecord => ({
@@ -42,6 +42,37 @@ describe('spendByCurrency', () => {
   it('全部无票价返回空', () => {
     expect(spendByCurrency([rec({})])).toEqual([])
   })
+  it('按折算人民币金额降序排列', () => {
+    const list = [
+      rec({ price: 500, currency: 'CNY' }),
+      rec({ id: '2', price: 1000, currency: 'JPY' }), // ~¥47
+      rec({ id: '3', price: 100, currency: 'USD' }),  // ~¥710
+    ]
+    expect(spendByCurrency(list).map(s => s.currency)).toEqual(['USD', 'CNY', 'JPY'])
+  })
+})
+
+describe('overallStats / byFormat / activitySummary', () => {
+  it('排除未知影院和空白片名并统计城市数', () => {
+    const list = [
+      rec({ id: '1', title: '沙丘2', cinema: '万达影城', region: '北京' }),
+      rec({ id: '2', title: ' ', cinema: '?', region: '北京' }),
+      rec({ id: '3', title: '沙丘2', cinema: '？', region: '上海' }),
+    ]
+    expect(overallStats(list)).toEqual({ total: 3, films: 1, cinemas: 1, regions: 1 })
+  })
+  it('制式占比之和为 1，活跃天数与最忙一日准确', () => {
+    const list = [
+      rec({ id: '1', date: '2026.03.05', format: 'IMAX 2D', special: 'IMAX GT' }),
+      rec({ id: '2', date: '2026.03.05', format: '2D' }),
+    ]
+    const fmts = byFormat(list)
+    expect(fmts.reduce((s, x) => s + x.share, 0)).toBeCloseTo(1)
+    expect(activitySummary(dayCounts(list, 2026))).toEqual({
+      activeDays: 1,
+      busiestDay: { month: 3, day: 5, count: 2 },
+    })
+  })
 })
 
 describe('yoyCompare（年度同比）', () => {
@@ -61,6 +92,10 @@ describe('yoyCompare（年度同比）', () => {
     expect(yoy!.prevCount).toBe(3) // 2025 年 1–3 月各一条
     expect(yoy!.spend).toBe(250)
     expect(yoy!.prevSpend).toBe(90)
+    expect(yoy!.countDelta).toBe(2)
+    expect(yoy!.countPercent).toBe(67)
+    expect(yoy!.spendDelta).toBe(160)
+    expect(yoy!.spendPercent).toBe(178)
   })
   it('上一年没有记录时返回 null', () => {
     expect(yoyCompare([rec({ year: 2026, date: '2026.01.05' })], 2026)).toBeNull()

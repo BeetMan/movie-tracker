@@ -125,32 +125,56 @@ export const FORMAT_OPTIONS = [
   '4DX 2D', '4DX 3D',
   'MX4D 2D', 'MX4D 3D',
   'ScreenX',
+  'IMAX 70mm 胶片',
+  '70mm 胶片', '35mm 胶片', '16mm 胶片',
+  '球幕 2D', '球幕 3D',
 ]
 
 /** 特效厅标注可选列表，也可手动输入其他值；普通场次留空 */
 export const SPECIAL_HALL_OPTIONS = [
-  'IMAX Xenon', 'IMAX COLA', 'IMAX XT', 'IMAX GT',
-  '杜比影院', '杜比视界·全景声厅', 'CINITY', 'CINITY LED',
+  'IMAX Xenon', 'IMAX COLA', 'IMAX XT', 'IMAX GT', 'IMAX GT 胶片', 'IMAX 球幕',
+  '杜比影院', '杜比视界·全景声厅', '杜比全景声厅', 'CINITY', 'CINITY LED',
   '中国巨幕 CGS', 'LUXE 巨幕', 'Onyx LED', '4DX', 'MX4D', 'ScreenX',
+  '球幕影院', '天象厅', '360° 环幕', '飞行影院', '4D 动感',
 ]
 
-/** 根据格式与特效厅标注归类 */
+/** 「?」或空：影院没填 */
+export function isUnknownCinema(name: string | null | undefined): boolean {
+  const t = (name ?? '').trim()
+  return !t || t === '?' || t === '？'
+}
+
+/** 观影年份：优先取 date 前 4 位，缺省回退 record.year */
+export function viewingYear(r: Pick<MovieRecord, 'date' | 'year'>): number {
+  const m = /^(\d{4})/.exec(r.date || '')
+  return m ? Number(m[1]) : r.year
+}
+
+/** 根据格式与特效厅标注归类（IMAX 统一为「IMAX + 类型」语序，与 iOS 端一致） */
 export function formatCategory(r: Pick<MovieRecord, 'format' | 'special'>): string {
   const f = r.format || ''
   const s = r.special || ''
+  const either = (re: RegExp) => re.test(s) || re.test(f)
   // 「杜比影院」为旧标注，统一归入新标注「杜比视界」；「杜比全景声」混排版不算
-  if (/杜比影院|杜比视界/.test(s) || /杜比影院|杜比视界/.test(f)) return '杜比视界'
-  if (s.includes('CINITY') || f.includes('CINITY')) return 'CINITY'
-  if (s.includes('IMAX') || f.includes('IMAX')) {
-    if (s.includes('激光') || s.includes('COLA') || s.includes('XT') || s.includes('GT') || f.includes('激光')) return '激光 IMAX'
-    return 'IMAX（氙灯）'
+  if (either(/杜比影院|杜比视界/)) return '杜比视界'
+  if (either(/CINITY/)) return 'CINITY'
+  if (either(/IMAX/)) {
+    // 胶片（15/70mm）和球幕（OMNIMAX/Dome）先于激光/GT 判断，避免「IMAX GT 胶片」误归入 IMAX 激光
+    if (either(/胶片|70mm|15\/70|film/i)) return 'IMAX 胶片'
+    if (either(/球幕|dome|omnimax/i)) return 'IMAX 球幕'
+    if (either(/激光|laser|cola|xt|gt/i)) return 'IMAX 激光'
+    return 'IMAX 氙灯'
   }
-  if (/中国巨幕|CGS/i.test(s) || /中国巨幕|CGS/i.test(f)) return '中国巨幕'
-  if (/MX4D/i.test(s) || /MX4D/i.test(f)) return 'MX4D'
-  if (/4DX/i.test(s) || /4DX/i.test(f)) return '4DX'
-  if (/ScreenX/i.test(s) || /ScreenX/i.test(f)) return 'ScreenX'
-  if (/LUXE/i.test(s) || /LUXE/i.test(f)) return 'LUXE 巨幕'
-  if (/Onyx/i.test(s) || /Onyx/i.test(f)) return 'Onyx LED'
+  if (either(/中国巨幕|CGS/i)) return '中国巨幕'
+  if (either(/MX4D/i)) return 'MX4D'
+  if (either(/4DX/i)) return '4DX'
+  if (either(/ScreenX/i)) return 'ScreenX'
+  if (either(/LUXE/i)) return 'LUXE 巨幕'
+  if (either(/Onyx/i)) return 'Onyx LED'
+  if (either(/球幕|天象|dome|planetarium/i)) return '球幕'
+  if (either(/飞行影院|flying|环幕|弧幕|穹幕/i)) return '环幕 / 飞行'
+  if (either(/动感|4D/i)) return '4D 动感'
+  if (either(/70mm|35mm|16mm|胶片|film/i)) return '胶片'
   if (f.includes('3D')) return '普通 3D'
   if (f.includes('2D')) return '普通 2D'
   return '其他'
@@ -158,8 +182,10 @@ export function formatCategory(r: Pick<MovieRecord, 'format' | 'special'>): stri
 
 /** 各制式的品牌色 */
 export const BRAND_COLORS: Record<string, string> = {
-  'IMAX（氙灯）': '#2f80ed',
-  '激光 IMAX': '#56ccf2',
+  'IMAX 氙灯': '#2f80ed',
+  'IMAX 激光': '#56ccf2',
+  'IMAX 胶片': '#f59e0b',
+  'IMAX 球幕': '#06b6d4',
   '杜比视界': '#8b5cf6',
   'CINITY': '#dc2626',
   '中国巨幕': '#ea580c',
@@ -168,6 +194,10 @@ export const BRAND_COLORS: Record<string, string> = {
   '4DX': '#fb7185',
   'MX4D': '#4ade80',
   'ScreenX': '#38bdf8',
+  '球幕': '#06b6d4',
+  '环幕 / 飞行': '#0ea5e9',
+  '4D 动感': '#f472b6',
+  '胶片': '#d97706',
   '普通 2D': '#78716c',
   '普通 3D': '#a8a29e',
   '其他': '#57534e',

@@ -57,10 +57,18 @@ describe('formatPrice / currencySymbol', () => {
 })
 
 describe('formatCategory（制式归类）', () => {
-  it('IMAX：特效厅标注区分氙灯与激光', () => {
-    expect(formatCategory({ format: 'IMAX 3D', special: null })).toBe('IMAX（氙灯）')
-    expect(formatCategory({ format: 'IMAX 3D', special: 'IMAX GT' })).toBe('激光 IMAX')
-    expect(formatCategory({ format: 'IMAX 2D', special: 'IMAX COLA' })).toBe('激光 IMAX')
+  it('IMAX：特效厅标注区分氙灯、激光、胶片与球幕', () => {
+    expect(formatCategory({ format: 'IMAX 3D', special: null })).toBe('IMAX 氙灯')
+    expect(formatCategory({ format: 'IMAX 3D', special: 'IMAX GT' })).toBe('IMAX 激光')
+    expect(formatCategory({ format: 'IMAX 2D', special: 'IMAX COLA' })).toBe('IMAX 激光')
+    expect(formatCategory({ format: 'IMAX 70mm 胶片', special: 'IMAX GT 胶片' })).toBe('IMAX 胶片')
+    expect(formatCategory({ format: 'IMAX 2D', special: 'IMAX 球幕' })).toBe('IMAX 球幕')
+  })
+  it('科教与传统胶片格式', () => {
+    expect(formatCategory({ format: '球幕 2D', special: '球幕影院' })).toBe('球幕')
+    expect(formatCategory({ format: '2D', special: '飞行影院' })).toBe('环幕 / 飞行')
+    expect(formatCategory({ format: '2D', special: '4D 动感' })).toBe('4D 动感')
+    expect(formatCategory({ format: '35mm 胶片', special: null })).toBe('胶片')
   })
   it('杜比：旧标注「杜比影院」归入新标注', () => {
     expect(formatCategory({ format: '杜比影院 2D', special: '杜比影院' })).toBe('杜比视界')

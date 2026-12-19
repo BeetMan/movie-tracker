@@ -126,7 +126,7 @@ export function parseTicketText(fullText: string, lines: OcrLine[]): Partial<Mov
 
   // 影厅：x号厅 / IMAX厅 / 杜比影院厅 / House 3
   let hall = ''
-  const hm = /((?:\d{1,2}号)?[A-Za-z\u4e00-\u9fa5+·]{0,12}?(?:激光|巨幕|杜比|全景声|IMAX|CINITY|LED|DTS)?厅)/.exec(text)
+  const hm = /((?:\d{1,2}号)?[A-Za-z\u4e00-\u9fa5+·]{0,12}?(?:激光|巨幕|杜比|全景声|IMAX|CINITY|LED|DTS|球幕|天象|环幕|飞行)?厅)/.exec(text)
   if (hm && !/影城|影院/.test(hm[1])) hall = hm[1]
   if (!hall) {
     const house = /House\s*\d+/i.exec(text)
@@ -167,8 +167,37 @@ export function parseTicketText(fullText: string, lines: OcrLine[]): Partial<Mov
     format = dim
     special = 'Onyx LED'
   } else if (/IMAX/i.test(text)) {
-    format = `IMAX ${dim}`
-    special = null // 氙灯/激光型号无法从票面判断，留给用户确认
+    if (/胶片|15\/70|70\s*mm/i.test(text)) {
+      format = 'IMAX 70mm 胶片'
+      special = 'IMAX GT 胶片'
+    } else if (/球幕|OMNIMAX|Dome/i.test(text)) {
+      format = `IMAX ${dim}`
+      special = 'IMAX 球幕'
+    } else {
+      format = `IMAX ${dim}`
+      special = null // 氙灯/激光型号无法从票面判断，留给用户确认
+    }
+  } else if (/杜比全景声|全景声|Dolby\s*Atmos/i.test(text)) {
+    format = dim
+    special = '杜比全景声厅'
+  } else if (/球幕|Dome/i.test(text)) {
+    format = `球幕 ${dim}`
+    special = '球幕影院'
+  } else if (/天象/.test(text)) {
+    format = dim
+    special = '天象厅'
+  } else if (/飞行影院/.test(text)) {
+    format = dim
+    special = '飞行影院'
+  } else if (/环幕|弧幕|穹幕/.test(text)) {
+    format = dim
+    special = '360° 环幕'
+  } else if (/70\s*mm/i.test(text)) {
+    format = '70mm 胶片'
+  } else if (/35\s*mm/i.test(text)) {
+    format = '35mm 胶片'
+  } else if (/16\s*mm/i.test(text)) {
+    format = '16mm 胶片'
   }
 
   // 备注关键词
