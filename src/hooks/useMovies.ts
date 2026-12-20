@@ -3,10 +3,11 @@ import { toast } from 'sonner'
 import baseData from '@/data/movies.json'
 import type { MovieRecord, MovieDraft } from '@/types/movie'
 import { learnRegionMap } from '@/types/movie'
-import { SCHEMA_VERSION, deriveYear, mergeInto, mergeSnapshots, newId, parseStored, replaceWith, sanitizeRecords, snapshotKey, stampChanges, syncPayloadKey } from '@/lib/records'
-import type { Snapshot, SyncPayload } from '@/lib/records'
+import { SCHEMA_VERSION, setCinemaCorrection, deriveYear, mergeInto, mergeSnapshots, newId, parseStored, replaceWith, sanitizeRecords, snapshotKey, stampChanges, syncPayloadKey } from '@/lib/records'
+import type { CinemaCorrection, Snapshot, SyncPayload } from '@/lib/records'
 import { getPosterEntries, mergePosterEntries, replacePosterEntries, subscribePosters } from '@/lib/tmdb'
 import { LAST_SYNC_KEY, loadSyncConfig, syncNow as davSyncNow } from '@/lib/webdav'
+import { applyPreferences, downloadBackup, type Backup } from '@/lib/backup'
 import { downloadFile, todayStamp } from '@/lib/download'
 
 /**
@@ -23,9 +24,18 @@ export const LAST_EXPORT_KEY = 'movie-db-last-export'
 const base: MovieRecord[] = sanitizeRecords(
   (baseData as Array<Record<string, unknown>>).map(r => ({ ...r, id: `demo-${r.id}` }))
 ).records
+const demoIds = new Set(base.map(r => r.id))
 const BASE_SNAPSHOT: Snapshot = { schema: SCHEMA_VERSION, records: base, tombstones: [] }
 /** 空快照：演示数据不参与同步（配合同步的设备上 demo 会被远端真实数据自然取代） */
 const EMPTY_SNAPSHOT: Snapshot = { schema: SCHEMA_VERSION, records: [], tombstones: [] }
+
+/** 旧浏览器存档可能把未改动的内置场次和真实记录保存在一起。 */
+export function userSnapshot(snap: Snapshot): Snapshot {
+  if (snap === BASE_SNAPSHOT) return EMPTY_SNAPSHOT
+  const records = snap.records.filter(r => !demoIds.has(r.id) || r.updatedAt !== 0)
+  const tombstones = snap.tombstones.filter(t => !demoIds.has(t.id))
+  return { ...snap, records, tombstones }
+}
 
 export function loadSnapshot(): Snapshot {
   try {
@@ -55,6 +65,7 @@ export function readStoredRecords(): MovieRecord[] | null {
 export function useMovies() {
   const [db, setDb] = useState<Snapshot>(loadSnapshot)
   const records = db.records
+  const [demoLocations, setDemoLocations] = useState(EMPTY_SNAPSHOT)
   // 仍是内置演示数据（引用相等）时不写入 localStorage：
   // 只看演示的访客不会被标记为「有改动」，重置后也保持干净
   const isCustomized = db !== BASE_SNAPSHOT
@@ -87,12 +98,12 @@ export function useMovies() {
 
   /** 同步输入：演示数据视为空（新设备配置同步后，远端数据合并进来自然取代 demo）；海报从共享缓存拼进来 */
   const syncInputOf = useCallback((snap: Snapshot): SyncPayload => (
-    { ...(snap === BASE_SNAPSHOT ? EMPTY_SNAPSHOT : snap), posters: getPosterEntries() }
+    { ...userSnapshot(snap), posters: getPosterEntries() }
   ), [])
 
   /** 应用合并结果：与当前本地再合并一次，保住同步进行期间的本地编辑；演示数据不混入 */
   const applySnapshot = useCallback((snap: Snapshot) => {
-    setDb(prev => mergeSnapshots(snap, prev === BASE_SNAPSHOT ? EMPTY_SNAPSHOT : prev))
+    setDb(prev => mergeSnapshots(snap, userSnapshot(prev)))
   }, [])
 
   /** 执行一次同步（手动 / 自动共用）；抛错由调用方展示 */
@@ -220,20 +231,32 @@ export function useMovies() {
     setRecords(prev => prev.map(r => (set.has(r.id) ? { ...r, region } : r)))
   }, [setRecords])
 
-  /** 合并导入（list 须已经过 sanitizeRecords 清洗），返回新增 / 跳过条数 */
-  const mergeRecords = useCallback((list: MovieRecord[]) => {
-    const { merged, added, skipped } = mergeInto(records, list)
-    setRecords(() => merged)
-    return { added, skipped }
-  }, [records, setRecords])
+  const importBackup = (data: Backup, replace: boolean) => {
+    const prev = userSnapshot(db)
+    const result = replace ? { merged: replaceWith(data.records), added: data.records.length, skipped: 0 }
+      : mergeInto(prev.records, data.records)
+    const next = stampChanges(prev, result.merged, Date.now())
+    // 手动导入不删除本机保留的场次。其他删除标记仍可阻止旧设备将记录带回。
+    const live = new Set(next.records.map(r => r.id))
+    const tombstones = data.full ? data.tombstones.filter(t => !live.has(t.id)) : []
+    setDb(mergeSnapshots(next, { schema: data.schema, records: [], tombstones, cinemaCorrections: data.cinemaCorrections }))
+    if (Object.keys(data.posters).length) replacePosterEntries(mergePosterEntries(getPosterEntries(), data.posters))
+    if (data.settings && applyPreferences(data.settings).keepGateway) {
+      toast.info('本机已配置自定义 Key，保留原网关地址。可在设置中切换。')
+    }
+    return result
+  }
 
-  /** 整体替换（list 须已经过 sanitizeRecords 清洗） */
-  const importRecords = useCallback((list: MovieRecord[]) => {
-    setRecords(() => replaceWith(list))
-  }, [setRecords])
+  const exportBackup = () => {
+    downloadBackup(syncInputOf(db))
+    markExported()
+  }
+
+  const clearDemoRecords = () => setDb(EMPTY_SNAPSHOT)
 
   const resetToBase = useCallback(() => {
     try { localStorage.removeItem(STORAGE_KEY) } catch { /* ignore */ }
+    setDemoLocations(EMPTY_SNAPSHOT)
     setDb(BASE_SNAPSHOT)
   }, [])
 
@@ -243,7 +266,13 @@ export function useMovies() {
     else setRecords(() => snapshot)
   }, [resetToBase, setRecords])
 
-  return { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount: base.length, sync, syncing, lastSync, syncError }
+  const correctCinema = useCallback((key: string, location?: CinemaCorrection['location']) => {
+    const now = Date.now()
+    const update = isCustomized ? setDb : setDemoLocations
+    update(prev => setCinemaCorrection(prev, key, location, now))
+  }, [isCustomized])
+
+  return { corrections: (isCustomized ? db : demoLocations).cinemaCorrections, correctCinema, records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, clearDemoRecords, importBackup, exportBackup, resetToBase, isCustomized, suggestRegion, baseCount: base.length, sync, syncing, lastSync, syncError }
 }
 
 export function exportJson(records: MovieRecord[]) {

@@ -265,6 +265,7 @@
         <p>应用默认可在设备本地完成文字识别（Apple Vision 与可选的本机模型），图片不会离开你的设备。仅当你主动填写自己的密钥或服务器地址并触发对应功能时，应用才会直接向你指定的服务发起请求：</p>
         <ul>
           <li><strong>WebDAV 多设备同步</strong>：数据在离开设备前会使用 <code>PBKDF2-SHA256</code>（210,000 轮）与 <code>AES-256-GCM</code> 进行端到端加密，并直连你配置的 WebDAV 服务器。我们无法读取你的数据或口令。</li>
+          <li><strong>网页版观影地图</strong>：打开地图时，浏览器向 OpenStreetMap 请求可见区域的地图瓦片，向 Photon（Komoot）查询未缓存的城市名。主动搜索地点时，Photon 会收到搜索词和已知的城市中心坐标。手动校正的影院位置保存在本地，开启 WebDAV 后随观影记录同步。</li>
           <li><strong>海报与影片信息（TMDB / OMDb）</strong>：仅在你配置 API Key 后发送片名 / 年份或影片 ID 查询海报、简介与评分，并从 TMDB CDN 加载海报图片。</li>
           <li><strong>大模型识票（可选）</strong>：若你主动选择 DeepSeek、Moonshot、阿里百炼、火山方舟、Google Gemini、OpenAI 或自定义 OpenAI 兼容接口并上传票根照片，请求直接发往对应服务商；上传前应用会自动检测并遮挡票面上的条码与二维码。</li>
         </ul>
@@ -273,7 +274,7 @@
 
       <section>
         <h2>4. 网页版在线演示说明</h2>
-        <p>本页所在的网页版演示站点（<code>beetya.ng/movie/</code>）为纯前端静态页面，观影记录仅保存在浏览器 <code>localStorage</code> 中。与 iOS / iPadOS 原生应用不同，网页版引入了 <a href="https://vibecafe.ai" rel="noopener noreferrer">vibecafe.ai</a> 访问统计脚本，用于基础页面访问统计。iOS / iPadOS 原生应用<strong>不包含</strong>该脚本。</p>
+        <p>本页所在的网页版演示站点（<code>beetya.ng/movie/</code>）为纯前端静态页面，观影记录仅保存在浏览器 <code>localStorage</code> 中。网页版使用本地 OCR，云端识别可选。API Key 保存在本地，手动导出的设置文件含明文 Key 和同步配置。与 iOS / iPadOS 原生应用不同，网页版引入了 <a href="https://vibecafe.ai" rel="noopener noreferrer">vibecafe.ai</a> 访问统计脚本，用于基础页面访问统计。iOS / iPadOS 原生应用<strong>不包含</strong>该脚本。</p>
       </section>
 
       <section>
@@ -320,6 +321,7 @@
         <p>On-device OCR (Apple Vision and optional on-device models) runs locally and does not send images off your device. Network requests to third-party services occur only if you configure your own credentials and trigger the corresponding feature:</p>
         <ul>
           <li><strong>WebDAV Sync</strong>: Snapshots are encrypted on-device with <code>PBKDF2-SHA256</code> (210,000 iterations) and <code>AES-256-GCM</code> before being sent directly to the WebDAV server you specify.</li>
+          <li><strong>Viewing map (web)</strong>: Opening the map requests tiles for the visible area from OpenStreetMap and looks up uncached city names with Photon (Komoot). When you search for a place, Photon receives your query and the city center coordinates if available. Cinema corrections are stored locally and synced with your records when WebDAV is enabled.</li>
           <li><strong>Posters &amp; Metadata (TMDB / OMDb)</strong>: When you supply an API key, film titles/years or IDs are sent directly to TMDB / OMDb to fetch posters, details, and ratings.</li>
           <li><strong>AI Ticket Reading (Optional)</strong>: If you configure DeepSeek, Moonshot, Alibaba Bailian, Volcengine Ark, Google Gemini, OpenAI, or a custom OpenAI-compatible endpoint, requests are sent directly to that provider. Detected barcodes and QR codes are masked locally before upload.</li>
         </ul>
@@ -328,7 +330,7 @@
 
       <section>
         <h2>4. Note on the Web Demo</h2>
-        <p>The web demo hosted at <code>beetya.ng/movie/</code> stores records in browser <code>localStorage</code>. Unlike the native iOS / iPadOS app, the web demo includes the <a href="https://vibecafe.ai" rel="noopener noreferrer">vibecafe.ai</a> analytics script for basic page-view counts. The native iOS / iPadOS app does <strong>not</strong> include this script.</p>
+        <p>The web demo hosted at <code>beetya.ng/movie/</code> stores records in browser <code>localStorage</code>. The web app uses local OCR by default and offers optional cloud recognition. Keys are stored locally. Exported settings include plaintext API keys and sync configuration. Unlike the native iOS / iPadOS app, the web demo includes the <a href="https://vibecafe.ai" rel="noopener noreferrer">vibecafe.ai</a> analytics script for basic page-view counts. The native iOS / iPadOS app does <strong>not</strong> include this script.</p>
       </section>
 
       <section>

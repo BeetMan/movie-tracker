@@ -4,7 +4,7 @@
  *
  * 传输层与平台相关（网页走 /dav-proxy 代理，原生 App 直连），见 davTransport.ts。
  */
-import { mergeSyncPayloads, parseSyncPayload, SchemaTooNewError, type SyncPayload } from '@/lib/records'
+import { mergeSyncPayloads, parseSyncPayload, syncPayloadKey, SchemaTooNewError, type SyncPayload } from '@/lib/records'
 import { encryptText, decryptText, utf8ToB64 } from '@/lib/syncCrypto'
 import { getDavTransport, proxyUrl, type DavTransport } from '@/lib/davTransport'
 import { canDirectDAV } from '@/lib/platform'
@@ -83,7 +83,7 @@ export function fmtSyncTime(ts: number): string {
 export class SyncError extends Error {}
 
 /** 经传输层发一个 WebDAV 请求；path 相对于 config.url，body 为 UTF-8 文本 */
-async function davRequest(config: SyncConfig, transport: DavTransport, method: string, path: string, bodyText?: string) {
+async function davRequest(config: SyncConfig, transport: DavTransport, method: string, path: string, bodyText?: string, condition?: string) {
   const base = config.url.endsWith('/') ? config.url : config.url + '/'
   let target: string
   try {
@@ -94,7 +94,7 @@ async function davRequest(config: SyncConfig, transport: DavTransport, method: s
   const auth = 'Basic ' + utf8ToB64(`${config.username}:${config.password}`)
   let res
   try {
-    res = await transport.request({ method, url: target, auth, bodyText })
+    res = await transport.request({ method, url: target, auth, bodyText, condition })
   } catch (err) {
     throw new SyncError(err instanceof Error ? err.message : '网络错误')
   }
@@ -117,29 +117,34 @@ export async function syncNow(config: SyncConfig, local: SyncPayload, transport:
   const mkcol = await davRequest(config, transport, 'MKCOL', REMOTE_DIR + '/')
   if (mkcol.status === 401 || mkcol.status === 403) checkStatus(mkcol.status, '同步失败')
 
-  const get = await davRequest(config, transport, 'GET', REMOTE_FILE)
-  let remote: SyncPayload | null = null
-  if (get.status === 404) {
-    remote = null
-  } else {
-    checkStatus(get.status, '下载远端数据失败')
-    const plaintext = await decryptText(get.bodyText, config.passphrase)
-    try {
-      remote = parseSyncPayload(JSON.parse(plaintext))
-    } catch (err) {
-      if (err instanceof SchemaTooNewError) {
-        throw new SyncError('远端数据来自更新版本的应用，请先升级')
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const get = await davRequest(config, transport, 'GET', REMOTE_FILE)
+    let merged = local
+    let condition = '*'
+    if (get.status !== 404) {
+      checkStatus(get.status, '下载远端数据失败')
+      const plaintext = await decryptText(get.bodyText, config.passphrase)
+      let remote: SyncPayload
+      try {
+        remote = parseSyncPayload(JSON.parse(plaintext))
+      } catch (err) {
+        if (err instanceof SchemaTooNewError) throw new SyncError('远端数据来自更新版本的应用，请先升级')
+        throw new SyncError('远端数据格式无法识别，已中止以防覆盖')
       }
-      throw new SyncError('远端数据格式无法识别，已中止以防覆盖')
+      merged = mergeSyncPayloads(remote, local)
+      if (syncPayloadKey(merged) === syncPayloadKey(remote)) return merged
+      if (!get.etag?.startsWith('"') || !get.etag.endsWith('"')) {
+        throw new SyncError('网盘或代理未返回强 ETag，已停止覆盖远端文件')
+      }
+      condition = get.etag
     }
+    const envelope = await encryptText(JSON.stringify(merged), config.passphrase)
+    const put = await davRequest(config, transport, 'PUT', REMOTE_FILE, envelope, condition)
+    if (put.status === 412) continue
+    checkStatus(put.status, '上传失败')
+    return merged
   }
-
-  // 远端在前：海报的自动匹配时间都为 0，平局时保留远端已有的（先同步上去的设备为基准）
-  const merged = remote ? mergeSyncPayloads(remote, local) : local
-  const envelope = await encryptText(JSON.stringify(merged), config.passphrase)
-  const put = await davRequest(config, transport, 'PUT', REMOTE_FILE, envelope)
-  checkStatus(put.status, '上传失败')
-  return merged
+  throw new SyncError('其他设备正在更新观影记录，请稍后重新同步')
 }
 
 export { SyncDecryptError } from '@/lib/syncCrypto'

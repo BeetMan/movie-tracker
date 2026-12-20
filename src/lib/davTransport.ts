@@ -15,11 +15,14 @@ export interface DavTransportRequest {
   url: string
   auth: string
   bodyText?: string
+  /** PUT 时使用上次 GET 的强 ETag，首次创建用 * */
+  condition?: string
 }
 
 export interface DavTransportResponse {
   status: number
   bodyText: string
+  etag?: string
 }
 
 export interface DavTransport {
@@ -34,7 +37,7 @@ export function proxyUrl(): string {
 
 /** 网页版：/dav-proxy 中转。代理协议是 base64 JSON，文本在这里进出处做编解码 */
 export const proxyTransport: DavTransport = {
-  async request({ method, url, auth, bodyText }) {
+  async request({ method, url, auth, bodyText, condition }) {
     let res: Response
     try {
       res = await fetch(proxyUrl(), {
@@ -44,13 +47,14 @@ export const proxyTransport: DavTransport = {
           url,
           method,
           auth,
+          condition,
           body: bodyText === undefined ? undefined : utf8ToB64(bodyText),
         }),
       })
     } catch {
       throw new Error('无法连接同步代理，请检查网络')
     }
-    let payload: { status?: number; body?: string }
+    let payload: { status?: number; body?: string; etag?: string }
     try {
       if (!res.headers.get('content-type')?.includes('application/json')) throw new Error()
       payload = await res.json()
@@ -60,12 +64,12 @@ export const proxyTransport: DavTransport = {
     if (typeof payload.status !== 'number' || typeof payload.body !== 'string') {
       throw new Error('同步代理返回异常')
     }
-    return { status: payload.status, bodyText: payload.body ? b64ToUtf8(payload.body) : '' }
+    return { status: payload.status, etag: payload.etag, bodyText: payload.body ? b64ToUtf8(payload.body) : '' }
   },
 }
 
 interface DavHttpPlugin {
-  request(opts: { url: string; method: string; headers: Record<string, string>; data?: string }): Promise<{ status: number; data: string }>
+  request(opts: { url: string; method: string; headers: Record<string, string>; data?: string }): Promise<{ status: number; data: string; etag?: string }>
 }
 /** 自定义 Android 原生插件（OkHttp）：iOS 上不存在但 registerPlugin 是惰性的，不调用就无副作用 */
 const DavHttp = registerPlugin<DavHttpPlugin>('DavHttp')
@@ -76,13 +80,14 @@ const DavHttp = registerPlugin<DavHttpPlugin>('DavHttp')
  * 只放行标准方法，WebDAV 建目录的 MKCOL 会抛异常；iOS 的 URLSession 无此限制，继续用 CapacitorHttp。
  */
 export const nativeTransport: DavTransport = {
-  async request({ method, url, auth, bodyText }) {
+  async request({ method, url, auth, bodyText, condition }) {
     const headers: Record<string, string> = { authorization: auth }
+    if (condition) headers[condition === '*' ? 'if-none-match' : 'if-match'] = condition
     if (bodyText !== undefined) headers['content-type'] = 'application/octet-stream'
     if (Capacitor.getPlatform() === 'android') {
       try {
         const res = await DavHttp.request({ url, method, headers, data: bodyText })
-        return { status: res.status, bodyText: typeof res.data === 'string' ? res.data : '' }
+        return { status: res.status, etag: res.etag, bodyText: typeof res.data === 'string' ? res.data : '' }
       } catch {
         throw new Error('无法连接 WebDAV 服务器，请检查地址与网络')
       }
@@ -104,15 +109,17 @@ export const nativeTransport: DavTransport = {
       }
       throw new Error('无法连接 WebDAV 服务器，请检查地址与网络')
     }
-    return { status: res.status, bodyText: typeof res.data === 'string' ? res.data : '' }
+    const etag = Object.entries(res.headers).find(([k]) => k.toLowerCase() === 'etag')?.[1]
+    return { status: res.status, etag, bodyText: typeof res.data === 'string' ? res.data : '' }
   },
 }
 
 /** Tauri 桌面壳：tauri-plugin-http 用 Rust 侧 reqwest 发请求，同样没有 CORS 限制 */
 export const tauriTransport: DavTransport = {
-  async request({ method, url, auth, bodyText }) {
+  async request({ method, url, auth, bodyText, condition }) {
     const { fetch: tauriFetch } = await import('@tauri-apps/plugin-http')
     const headers: Record<string, string> = { authorization: auth }
+    if (condition) headers[condition === '*' ? 'if-none-match' : 'if-match'] = condition
     if (bodyText !== undefined) headers['content-type'] = 'application/octet-stream'
     let res: Response
     try {
@@ -120,7 +127,7 @@ export const tauriTransport: DavTransport = {
     } catch {
       throw new Error('无法连接 WebDAV 服务器，请检查地址与网络')
     }
-    return { status: res.status, bodyText: await res.text() }
+    return { status: res.status, etag: res.headers.get('etag') ?? undefined, bodyText: await res.text() }
   },
 }
 

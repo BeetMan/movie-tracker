@@ -48,10 +48,10 @@ describe('dav-proxy 安全边界', () => {
 
 describe('dav-proxy 转发行为', () => {
   it('转发方法与认证头，回传上游状态码与 base64 响应体', async () => {
-    const upstream = vi.fn(async () => new Response(new TextEncoder().encode('响应体')))
+    const upstream = vi.fn(async () => new Response(new TextEncoder().encode('响应体'), { headers: { etag: '"v2"' } }))
     vi.stubGlobal('fetch', upstream)
     const res = await handleDavProxy(post({
-      url: 'https://dav.jianguoyun.com/dav/f', method: 'PUT', auth: 'Basic abc', body: utf8ToB64('内容'),
+      url: 'https://dav.jianguoyun.com/dav/f', method: 'PUT', condition: '"v1"', auth: 'Basic abc', body: utf8ToB64('内容'),
     }), env)
     expect(res.status).toBe(200)
     const out = await res.json() as { status: number; body: string }
@@ -60,6 +60,8 @@ describe('dav-proxy 转发行为', () => {
     const [target, init] = upstream.mock.calls[0] as unknown as [string, { method: string; headers: Record<string, string>; redirect: string }]
     expect(target).toBe('https://dav.jianguoyun.com/dav/f')
     expect(init.method).toBe('PUT')
+    expect(init.headers['if-match']).toBe('"v1"')
+    expect(out).toMatchObject({ etag: '"v2"' })
     expect(init.headers.authorization).toBe('Basic abc')
     expect(init.redirect).toBe('manual') // 不跟随重定向，防绕过白名单
   })

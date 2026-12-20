@@ -58,6 +58,7 @@ public class DavHttpPlugin extends Plugin {
                 try (Response res = client.newCall(builder.build()).execute()) {
                     JSObject result = new JSObject();
                     result.put("status", res.code());
+                    result.put("etag", res.header("ETag"));
                     result.put("data", res.body() == null ? "" : res.body().string());
                     call.resolve(result);
                 }

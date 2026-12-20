@@ -47,7 +47,7 @@ function fakeDavServer(opts: { failAuth?: boolean } = {}) {
       files.set(req.url, b64ToUtf8(req.body!))
       status = 201
     }
-    return new Response(JSON.stringify({ status, body }), {
+    return new Response(JSON.stringify({ status, body, etag: '"v1"' }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     })
@@ -230,4 +230,59 @@ describe('loadSyncConfig', () => {
     }))
     expect(loadSyncConfig()?.autoSync).toBe(true)
   })
+})
+
+it('首次创建和已有文件冲突时重新读取并合并最新远端', async () => {
+  const versions = [snap([rec({ id: 'first' })]), snap([rec({ id: 'latest' })])]
+  const conditions: (string | undefined)[] = []
+  let uploaded: SyncPayload | undefined
+  await syncNow(config, snap([rec({ id: 'mine' })]), {
+    async request({ method, condition, bodyText }) {
+      if (method === 'GET') {
+        const n = conditions.length
+        if (!n) return { status: 404, bodyText: '' }
+        return { status: 200, etag: `"v${n}"`, bodyText: await encryptText(JSON.stringify(versions[n - 1]), '口令') }
+      }
+      if (method === 'PUT') {
+        conditions.push(condition)
+        if (conditions.length < 3) return { status: 412, bodyText: '' }
+        uploaded = JSON.parse(await decryptText(bodyText!, '口令'))
+      }
+      return { status: 201, bodyText: '' }
+    },
+  })
+  expect(conditions).toEqual(['*', '"v1"', '"v2"'])
+  expect(uploaded?.records.map(r => r.id).sort()).toEqual(['latest', 'mine'])
+})
+
+it('弱 ETag 或无版本时允许只读，拒绝覆盖', async () => {
+  const bodyText = await encryptText(JSON.stringify(snap([])), '口令')
+  for (const etag of [undefined, 'W/"v1"']) {
+    const request = vi.fn(async () => ({ status: 200, etag, bodyText }))
+    await syncNow(config, snap([]), { request })
+    await expect(syncNow(config, snap([rec({})]), { request })).rejects.toThrow('ETag')
+    expect(request).toHaveBeenCalledTimes(4)
+  }
+})
+
+it('同为自动匹配时，用有效海报补齐远端空结果', async () => {
+  const { files } = fakeDavServer()
+  files.set(FILE_URL, await encryptText(JSON.stringify(snap([], [], { x: { match: null, updatedAt: 0 } })), '口令'))
+  await syncNow(config, snap([], [], { x: { match: match(1), updatedAt: 0 } }))
+  expect(JSON.parse(await decryptText(files.get(FILE_URL)!, '口令')).posters.x.match.id).toBe(1)
+})
+
+it('持续冲突三次后明确报错，不退回无条件写入', async () => {
+  let puts = 0
+  await expect(syncNow(config, snap([]), {
+    async request({ method, condition }) {
+      if (method === 'PUT') {
+        expect(condition).toBe('*')
+        puts++
+        return { status: 412, bodyText: '' }
+      }
+      return { status: method === 'GET' ? 404 : 201, bodyText: '' }
+    },
+  })).rejects.toThrow('重新同步')
+  expect(puts).toBe(3)
 })

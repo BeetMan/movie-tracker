@@ -46,7 +46,7 @@ export async function handleDavProxy(request, env) {
   } catch {
     return json({ error: 'bad request' }, 400)
   }
-  const { url, method, auth, body } = payload ?? {}
+  const { url, method, auth, body, condition } = payload ?? {}
 
   // 方法白名单
   if (!ALLOWED_METHODS.has(method)) return json({ error: 'method not allowed' }, 405)
@@ -71,6 +71,7 @@ export async function handleDavProxy(request, env) {
     bodyBytes = Uint8Array.from(bin, c => c.charCodeAt(0))
   }
   const headers = {}
+  if (condition) headers[condition === '*' ? 'if-none-match' : 'if-match'] = condition
   if (auth) headers.authorization = auth
   if (bodyBytes) headers['content-type'] = 'application/octet-stream'
 
@@ -91,5 +92,5 @@ export async function handleDavProxy(request, env) {
   let out = ''
   const bytes = new Uint8Array(buf)
   for (const b of bytes) out += String.fromCharCode(b)
-  return json({ status: upstream.status, body: btoa(out) })
+  return json({ status: upstream.status, etag: upstream.headers.get('etag') ?? undefined, body: btoa(out) })
 }

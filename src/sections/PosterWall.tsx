@@ -1,3 +1,4 @@
+import Screening from './Screening'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Film, ImageOff, Loader2, RefreshCw, Search, Settings } from 'lucide-react'
 import { toast } from 'sonner'
@@ -60,7 +61,10 @@ export default function PosterWall({ records, onNeedSettings }: Props) {
     if (key) ensurePosters(shown)
   }, [key, shown])
 
-  if (!key) {
+  const screenings = useMemo(() => records.filter(r => year === 'all' || r.year === Number(year))
+    .sort((a, b) => b.date.localeCompare(a.date)), [records, year])
+
+  if (!key && !Object.keys(cache).length) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-6 py-16 text-center">
         <Film className="h-8 w-8 text-muted-foreground/60" />
@@ -68,6 +72,7 @@ export default function PosterWall({ records, onNeedSettings }: Props) {
           海报墙通过 TMDB 匹配影片海报，需要一个免费的 API Key。
           <br />在 themoviedb.org 注册 → 设置 → API → 申请 Developer Key，约 1 分钟即可获得。
         </p>
+        <Screening records={screenings} all={records} />
         <Button className="bg-amber-500 text-stone-950 hover:bg-amber-400" onClick={onNeedSettings}>
           <Settings className="mr-1.5 h-4 w-4" />去设置里填 Key
         </Button>
@@ -77,21 +82,24 @@ export default function PosterWall({ records, onNeedSettings }: Props) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
           {shown.length} 部影片的海报
           {fetching && <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500 dark:text-amber-400" />}
           {fetching && <span className="text-xs">正在匹配海报…</span>}
         </h2>
-        <Select value={year} onValueChange={setYear}>
-          <SelectTrigger className="w-32 border-input bg-card text-foreground">
-            <SelectValue placeholder="年份" />
-          </SelectTrigger>
-          <SelectContent className="border-input bg-popover text-popover-foreground">
-            <SelectItem value="all">全部年份</SelectItem>
-            {years.map(y => <SelectItem key={y} value={String(y)}>{y} 年</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <div className="flex items-center gap-2">
+          <Screening records={screenings} all={records} />
+          <Select value={year} onValueChange={setYear}>
+            <SelectTrigger className="w-32 border-input bg-card text-foreground">
+              <SelectValue placeholder="年份" />
+            </SelectTrigger>
+            <SelectContent className="border-input bg-popover text-popover-foreground">
+              <SelectItem value="all">全部年份</SelectItem>
+              {years.map(y => <SelectItem key={y} value={String(y)}>{y} 年</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
@@ -100,7 +108,7 @@ export default function PosterWall({ records, onNeedSettings }: Props) {
             key={f.title}
             film={f}
             match={findPoster(cache, f.title, f.year)}
-            onClick={() => setRematch(f)}
+            onClick={() => key ? setRematch(f) : onNeedSettings()}
           />
         ))}
       </div>

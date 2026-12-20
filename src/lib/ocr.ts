@@ -1,10 +1,13 @@
+import { visionConfigured } from './vision'
 import type { MovieDraft } from '@/types/movie'
 
 export const OCR_MODE_STORAGE = 'movie-db-ocr-mode'
 export type OcrMode = 'ai' | 'local'
 
 export function getOcrMode(): OcrMode {
-  return (localStorage.getItem(OCR_MODE_STORAGE) as OcrMode) || 'ai'
+  const saved = localStorage.getItem(OCR_MODE_STORAGE)
+  if (saved === 'ai' || saved === 'local') return saved
+  return visionConfigured() ? 'ai' : 'local'
 }
 
 interface OcrLine {

@@ -1,3 +1,5 @@
+import { featured } from './featured'
+import { viewingCities } from './viewingMap'
 import { describe, it, expect } from 'vitest'
 import { byMonth, byYear, byFormat, overallStats, spendByCurrency, yoyCompare, dayCounts, activitySummary, topRewatched, topCinemas } from '@/lib/stats'
 import type { MovieRecord } from '@/types/movie'
@@ -131,5 +133,33 @@ describe('topRewatched / topCinemas', () => {
     ]
     expect(topCinemas(list, 1)).toHaveLength(1)
     expect(topCinemas(list, 1)[0]).toMatchObject({ full: '甲影院', value: 2 })
+  })
+})
+
+it('观影地图按城市区分同名影院，场次按最近日期排列', () => {
+  const records = [
+    rec({ region: '北京', date: '2024.12.10' }), rec({ region: '广州' }),
+    rec({ region: ' 北京 ', date: '2026.01.10' }), rec({ region: '北京', cinema: '百丽宫' }),
+    rec({ region: '上海', cinema: '？' }), rec({ region: '' }),
+  ]
+  const cities = viewingCities(records)
+  expect(cities.length).toBe(overallStats(records).regions)
+  expect(cities.map(c => [c.name, c.visits])).toEqual([['北京', 3], ['广州', 1]])
+  expect(cities[0].cinemas[0].key).toBe('北京\n万达影城')
+  expect(cities[0].cinemas[0].records.map(r => r.date)).toEqual(['2026.01.10', '2024.12.10'])
+})
+
+describe('首页精选', () => {
+  it('优先今日与最近的待看，往年同日的场次只出现一次', () => {
+    const list = ['2027.01.01', '2026.12.31', '2026.12.30', '2025.12.30', '2024.12.?']
+      .map(date => rec({ date, id: date, year: Number(date.slice(0, 4)) }))
+    const items = featured(list, '2026.12.30')
+    expect(items.map(s => s.label)).toEqual(['今日场次', '下一场', '待看', '历史上的今天', '随机回顾'])
+    expect(items.map(s => s.record.id)).toEqual(['2026.12.30', '2026.12.31', '2027.01.01', '2025.12.30', '2024.12.?'])
+  })
+
+  it('跨年取相邻日期，未知日不当作确定的待看场次', () => {
+    const list = [rec({ id: 'a', date: '2026.01.?' }), rec({ id: 'b', date: '2025.12.31', year: 2025 })]
+    expect(featured(list, '2026.01.01').map(s => s.label)).toEqual(['往年这周', '随机回顾'])
   })
 })

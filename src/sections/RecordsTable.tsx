@@ -1,3 +1,4 @@
+import Screening from './Screening'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ArrowUpDown, ImageDown, Loader2, Pencil, Search, Trash2, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
@@ -201,6 +202,7 @@ export default function RecordsTable({ records, onEdit, onDelete, onDeleteMany, 
             {cinemas.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
           </SelectContent>
         </Select>
+        <Screening records={filtered} all={records} />
         {hasFilter && (
           <Button variant="ghost" size="sm" className="col-span-2 justify-self-start text-muted-foreground hover:text-foreground" onClick={clearFilters}>
             <X className="mr-1 h-3.5 w-3.5" />清除筛选

@@ -109,11 +109,11 @@ export interface Tombstone {
   deletedAt: number
 }
 
-interface CinemaCorrection {
+export interface CinemaCorrection {
   updatedAt: number
   location?: { name: string; address: string; latitude: number; longitude: number }
 }
-type CinemaCorrections = Record<string, CinemaCorrection>
+export type CinemaCorrections = Record<string, CinemaCorrection>
 
 /**
  * 数据快照：本地存储（movie-db-v2）与同步文件共用的格式。
@@ -134,6 +134,11 @@ function locationFields(entries?: CinemaCorrections) {
   return entries && Object.keys(entries).length
     ? { schema: LOCATION_SCHEMA, cinemaCorrections: entries }
     : { schema: SCHEMA_VERSION }
+}
+
+export function setCinemaCorrection(snapshot: Snapshot, key: string, location: CinemaCorrection['location'], updatedAt: number): Snapshot {
+  const entry = location ? { location, updatedAt } : { updatedAt }
+  return { ...snapshot, ...locationFields({ ...snapshot.cinemaCorrections, [key]: entry }) }
 }
 
 function readCorrections(raw: unknown): CinemaCorrections | undefined {
@@ -284,7 +289,7 @@ export function parseSyncPayload(raw: unknown): SyncPayload {
   return { ...snap, posters }
 }
 
-/** 合并两份同步内容。记录部分满足交换律；海报部分时间相同时 a 胜（同步时 a = 远端，先上传的设备为基准） */
+/** 合并两份同步内容。记录部分满足交换律；海报时间相同时优先有效结果，两端均有效时保留 a（远端） */
 export function mergeSyncPayloads(a: SyncPayload, b: SyncPayload): SyncPayload {
   return { ...mergeSnapshots(a, b), posters: mergePosterEntries(a.posters, b.posters) }
 }

@@ -5,8 +5,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { PROVIDERS, PROVIDER_STORAGE } from '@/lib/vision'
-import { OCR_MODE_STORAGE, type OcrMode } from '@/lib/ocr'
+import KeyCheck from './KeyCheck'
+import { OMDB_KEY_STORAGE } from '@/lib/ratings'
+import { PROVIDERS, PROVIDER_STORAGE, CUSTOM_BASE_STORAGE, normalizeBaseUrl, getProvider } from '@/lib/vision'
+import { getOcrMode, OCR_MODE_STORAGE, type OcrMode } from '@/lib/ocr'
 import { TMDB_KEY_STORAGE } from '@/lib/tmdb'
 import { exportSettings, importSettings } from '@/lib/settings'
 import { useTheme, type ThemePref } from '@/hooks/useTheme'
@@ -47,6 +49,8 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
   const [providerId, setProviderId] = useState(PROVIDERS[0].id)
   /** 各服务方的 Key / 模型独立保存，切换不互相覆盖 */
   const [creds, setCreds] = useState<Record<string, { key: string; model: string }>>({})
+  const [customBase, setCustomBase] = useState('')
+  const [omdbKey, setOmdbKey] = useState('')
   const [tmdbKey, setTmdbKey] = useState('')
   const [syncDraft, setSyncDraft] = useState<SyncConfigDraft>(EMPTY_SYNC_DRAFT)
 
@@ -55,12 +59,14 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
   if (open !== prevOpen) {
     setPrevOpen(open)
     if (open) {
-      setMode((localStorage.getItem(OCR_MODE_STORAGE) as OcrMode) || 'ai')
-      setProviderId(localStorage.getItem(PROVIDER_STORAGE) || PROVIDERS[0].id)
+      setMode(getOcrMode())
+      setProviderId(getProvider().id)
+      setCustomBase(localStorage.getItem(CUSTOM_BASE_STORAGE) ?? '')
+      setOmdbKey(localStorage.getItem(OMDB_KEY_STORAGE) ?? '')
       setCreds(Object.fromEntries(
         PROVIDERS.map(p => [p.id, {
           key: localStorage.getItem(p.keyStorage) ?? '',
-          model: localStorage.getItem(p.modelStorage) || p.defaultModel,
+          model: localStorage.getItem(p.modelStorage) ?? '',
         }])
       ))
       setTmdbKey(localStorage.getItem(TMDB_KEY_STORAGE) ?? '')
@@ -75,6 +81,7 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
   }
 
   const provider = PROVIDERS.find(p => p.id === providerId) ?? PROVIDERS[0]
+  const base = provider.id === 'custom' ? normalizeBaseUrl(customBase) : provider.baseUrl
   const cred = creds[provider.id] ?? { key: '', model: provider.defaultModel }
   const setCred = (patch: Partial<{ key: string; model: string }>) =>
     setCreds(prev => ({ ...prev, [provider.id]: { ...cred, ...patch } }))
@@ -109,18 +116,35 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
     })
   }
 
-  const save = () => {
+  const persistSettings = () => {
+    localStorage.setItem(CUSTOM_BASE_STORAGE, normalizeBaseUrl(customBase) || customBase.trim())
+    localStorage.setItem(OMDB_KEY_STORAGE, omdbKey.trim())
     localStorage.setItem(OCR_MODE_STORAGE, mode)
     localStorage.setItem(PROVIDER_STORAGE, providerId)
     for (const p of PROVIDERS) {
       const c = creds[p.id]
       if (!c) continue
       localStorage.setItem(p.keyStorage, c.key.trim())
-      localStorage.setItem(p.modelStorage, c.model.trim() || p.defaultModel)
+      const model = c.model.trim()
+      if (model && model !== p.defaultModel) localStorage.setItem(p.modelStorage, model)
+      else localStorage.removeItem(p.modelStorage)
     }
     localStorage.setItem(TMDB_KEY_STORAGE, tmdbKey.trim())
     persistSyncDraft()
-    toast.success('设置已保存')
+  }
+
+  const save = () => {
+    try {
+      persistSettings()
+    } catch {
+      toast.error('设置未能完整保存，请检查本地存储空间')
+      return
+    }
+    if (mode === 'ai' && (!base || !cred.key.trim() || !(cred.model.trim() || provider.defaultModel))) {
+      toast.warning('设置已保存，使用云端识别前请补全接口地址、Key 和模型')
+    } else {
+      toast.success('设置已保存')
+    }
     onOpenChange(false)
   }
 
@@ -143,7 +167,7 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto border-border bg-background text-foreground sm:max-w-md">
+      <DialogContent aria-describedby={undefined} className="max-h-[85vh] grid-cols-[minmax(0,1fr)] overflow-y-auto border-border bg-background text-foreground sm:max-w-md">
         <DialogHeader>
           <DialogTitle>设置</DialogTitle>
         </DialogHeader>
@@ -154,9 +178,9 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
               <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 transition-colors has-[:checked]:border-amber-500/60 has-[:checked]:bg-amber-400/5">
                 <RadioGroupItem value="ai" className="mt-0.5 border-input text-amber-500" />
                 <span>
-                  <span className="block text-sm text-foreground">AI 识别（推荐）</span>
+                  <span className="block text-sm text-foreground">云端 AI</span>
                   <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-                    调用视觉大模型，准确率高、字段全，需要 API Key（按量计费，单次约几分钱）
+                    在本机遮挡检测到的票码，再将截图发给所选服务商。需要 API Key，可能产生费用。
                   </span>
                 </span>
               </label>
@@ -175,9 +199,9 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
           {mode === 'ai' && (
             <>
               <div>
-                <Label className="mb-1.5 block text-xs text-muted-foreground">服务方</Label>
+                <Label className="mb-1.5 block text-xs text-muted-foreground">服务商</Label>
                 <Select value={providerId} onValueChange={setProviderId}>
-                  <SelectTrigger className={inputCls}>
+                  <SelectTrigger aria-label="服务商" className={inputCls}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="border-input bg-popover text-popover-foreground">
@@ -185,34 +209,22 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
                   </SelectContent>
                 </Select>
               </div>
+              {provider.id === 'custom' && <div>
+                <Label htmlFor="vision-base" className="mb-1.5 block text-xs text-muted-foreground">接口地址（Base URL）</Label>
+                <Input id="vision-base" type="url" className={inputCls} value={customBase} autoCapitalize="none"
+                  onChange={e => setCustomBase(e.target.value)} placeholder="https://api.example.com/v1" />
+                <p className="mt-1 text-xs text-muted-foreground">填写兼容 OpenAI 的根地址，支持 OpenRouter、中转站或自建网关。</p>
+              </div>}
               <div>
-                <Label className="mb-1.5 block text-xs text-muted-foreground">{provider.name} API Key</Label>
-                <Input
-                  type="password"
-                  className={inputCls}
-                  value={cred.key}
-                  onChange={e => setCred({ key: e.target.value })}
-                  placeholder="sk-..."
-                />
-                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  在 {provider.consoleUrl} 创建。Key 只保存在{localPlace()}里，识别请求直接发往 {provider.name}，不经过任何中间服务器。
+                <Label htmlFor="vision-key" className="mb-1.5 block text-xs text-muted-foreground">{provider.name} API Key</Label>
+                <Input id="vision-key" type="password" autoComplete="off" className={inputCls} value={cred.key}
+                  onChange={e => setCred({ key: e.target.value })} placeholder="输入 API Key" />
+                <p className="mt-1.5 break-words text-xs leading-relaxed text-muted-foreground">
+                  {provider.id !== 'custom' && <><a className="underline" target="_blank" rel="noreferrer" href={'https://' + provider.consoleUrl}>申请 Key</a> · </>}
+                  Key 保存在{localPlace()}，不随 WebDAV 同步。检查 Key 时仅请求模型列表。
                 </p>
-              </div>
-              <div>
-                <Label className="mb-1.5 block text-xs text-muted-foreground">模型（需支持视觉）</Label>
-                <Input
-                  className={inputCls}
-                  value={cred.model}
-                  onChange={e => setCred({ model: e.target.value })}
-                  placeholder={provider.defaultModel}
-                  list="model-options"
-                />
-                <datalist id="model-options">
-                  {provider.models.map(m => <option key={m} value={m} />)}
-                </datalist>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  默认 {provider.defaultModel}。若提示模型不存在 / 无权限（404），从这里换一个可用的视觉模型。
-                </p>
+                <KeyCheck key={provider.id} service="vision" apiKey={cred.key} base={base}
+                  options={{ provider, model: cred.model, onModel: model => setCred({ model }) }} />
               </div>
             </>
           )}
@@ -230,6 +242,14 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
             用于「海报墙」匹配影片海报。在 themoviedb.org 免费注册 → 设置 → API → 申请 Developer Key。Key 只保存在{localPlace()}里。
           </p>
+          <KeyCheck service="TMDB" apiKey={tmdbKey} />
+        </div>
+        <div className="border-t border-border pt-4">
+          <Label htmlFor="omdb-key" className="mb-1.5 block text-xs text-muted-foreground">OMDb API Key（评分，可选）</Label>
+          <Input id="omdb-key" type="password" className={inputCls} value={omdbKey}
+            onChange={e => setOmdbKey(e.target.value)} placeholder="OMDb API Key" />
+          <p className="mt-1.5 text-xs text-muted-foreground">放映时翻面查看 TMDB 评分。配置 TMDB 和 <a className="underline" href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noreferrer">OMDb</a> 后可显示 IMDb、烂番茄和 Metacritic 评分。</p>
+          <KeyCheck service="OMDb" apiKey={omdbKey} />
         </div>
         <SyncSettings
           config={syncDraft}
@@ -275,7 +295,7 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
             <input ref={settingsFileRef} type="file" accept="application/json" className="hidden" onChange={handleImportSettings} />
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-            包含识别方式、各服务方 Key / 模型、主题和海报匹配缓存（不含观影记录）。文件含 API Key 明文，请勿分享他人。
+            导出已保存的识别设置、主题、海报匹配缓存和同步配置。文件含明文 API Key 和同步凭据，请妥善保管。
           </p>
         </div>
         <DialogFooter className="sticky bottom-0 -mx-6 -mb-6 border-t border-border bg-background px-6 pb-6 pt-3">

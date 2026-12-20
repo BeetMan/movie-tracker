@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   sanitizeRecord, sanitizeRecords, parseStored, parseSnapshot, snapshotRecords, stampChanges, mergeSnapshots,
-  parseSyncPayload, mergeSyncPayloads, syncPayloadKey, mergeInto, replaceWith, deriveYear, sortRecords, newId, SchemaTooNewError, SCHEMA_VERSION,
+  parseSyncPayload, setCinemaCorrection, mergeSyncPayloads, syncPayloadKey, mergeInto, replaceWith, deriveYear, sortRecords, newId, SchemaTooNewError, SCHEMA_VERSION,
 } from '@/lib/records'
 import type { Snapshot } from '@/lib/records'
 import type { MovieRecord } from '@/types/movie'
@@ -281,12 +281,11 @@ describe('sortRecords', () => {
 it('影院校正随本地编辑保存，清除后不会被旧快照恢复', () => {
   const key = '深圳\n万达影城'
   const location = { name: '万达影城', address: '深圳', latitude: 22.5, longitude: 114 }
-  const original = parseSyncPayload({ schema: 4, records: [], cinemaCorrections: {
-    [key]: { updatedAt: 10, location },
-  } })
+  const original = parseSyncPayload(setCinemaCorrection({ schema: 3, records: [], tombstones: [] }, key, location, 10))
+  expect(original.schema).toBe(4)
   const edited = stampChanges(original, [rec({})], 12)
   expect(parseStored(JSON.stringify(edited))?.cinemaCorrections?.[key].location).toEqual(location)
-  const reset = parseSyncPayload({ schema: 4, records: [], cinemaCorrections: { [key]: { updatedAt: 20 } } })
+  const reset = parseSyncPayload(setCinemaCorrection(original, key, undefined, 20))
   expect(syncPayloadKey(reset)).not.toEqual(syncPayloadKey(original))
   for (const merged of [mergeSyncPayloads(reset, original), mergeSyncPayloads(original, reset)]) {
     expect(merged.schema).toBe(4)

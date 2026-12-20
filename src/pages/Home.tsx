@@ -31,11 +31,12 @@ function SectionFallback() {
 }
 import type { MovieRecord, MovieDraft } from '@/types/movie'
 import { listRegions, normalizeDate } from '@/types/movie'
-import { SchemaTooNewError, sanitizeRecords, snapshotRecords } from '@/lib/records'
+import { parseBackup, type Backup } from '@/lib/backup'
+import { SchemaTooNewError } from '@/lib/records'
 import { version } from '../../package.json'
 
 export default function Home() {
-  const { records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, importRecords, mergeRecords, resetToBase, isCustomized, suggestRegion, baseCount, sync, syncing, lastSync, syncError } = useMovies()
+  const { corrections, correctCinema, records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, clearDemoRecords, importBackup, exportBackup, resetToBase, isCustomized, suggestRegion, baseCount, sync, syncing, lastSync, syncError } = useMovies()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<MovieRecord | null>(null)
   const [deleting, setDeleting] = useState<MovieRecord | null>(null)
@@ -43,7 +44,7 @@ export default function Home() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsFocusSync, setSettingsFocusSync] = useState(false)
   const openSettings = (focusSync = false) => { setSettingsFocusSync(focusSync); setSettingsOpen(true) }
-  const [importList, setImportList] = useState<MovieRecord[] | null>(null)
+  const [backup, setBackup] = useState<Backup | null>(null)
   // 弹窗首次打开时才挂载（触发懒加载），之后保持挂载以保留关闭动画
   const [formMounted, setFormMounted] = useState(false)
   const [settingsMounted, setSettingsMounted] = useState(false)
@@ -62,8 +63,10 @@ export default function Home() {
   const [demoDismissed, setDemoDismissed] = useState(false)
   const [dataMenuOpen, setDataMenuOpen] = useState(false)
   const [lastExport, setLastExport] = useState<number>(() => Number(localStorage.getItem(LAST_EXPORT_KEY)) || 0)
-  const backupOverdue = isCustomized && records.length > 0 && (lastExport === 0 || Date.now() - lastExport > 30 * 24 * 3600 * 1000)
+  const [openedAt] = useState(Date.now)
+  const backupOverdue = isCustomized && records.length > 0 && (!lastSync && lastExport === 0 || openedAt - Math.max(lastExport, lastSync) > 30 * 24 * 3600 * 1000)
 
+  const handleExportBackup = () => { exportBackup(); setLastExport(Date.now()) }
   const handleExportJson = () => { exportJson(records); setLastExport(Date.now()) }
   const handleExportCsv = () => { exportCsv(records); setLastExport(Date.now()) }
   const fileRef = useRef<HTMLInputElement>(null)
@@ -76,7 +79,7 @@ export default function Home() {
   })()
 
   // 演示数据 → 清空开始自己的记录；撤销即恢复演示数据
-  const clearDemo = () => withUndo('已清空演示数据，点「记一笔」添加你的第一场', () => importRecords([]))
+  const clearDemo = () => withUndo('已清空演示数据，点「记一笔」添加你的第一场', clearDemoRecords)
 
   // 替换类操作都给撤销：先拍快照，撤销时整体回滚
   const undoToast = useRef<{ id: string | number; armed: boolean } | null>(null)
@@ -146,7 +149,7 @@ export default function Home() {
       const t = e.target as HTMLElement
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (formOpen || settingsOpen || deleting || resetOpen) return
+      if (formOpen || settingsOpen || deleting || resetOpen || t.closest('[role="dialog"]')) return
       if (e.key === 'n' || e.key === 'N') {
         e.preventDefault()
         setEditing(null)
@@ -168,36 +171,27 @@ export default function Home() {
     reader.onload = () => {
       try {
         const data = JSON.parse(String(reader.result))
-        // 也接受同步 / 存储用的快照文件，只取其中的有效记录（删除标记不参与手动导入）
-        const { records: list, dropped } = sanitizeRecords(Array.isArray(data) ? data : snapshotRecords(data))
-        if (list.length === 0) throw new Error()
-        if (dropped > 0) toast.warning(`文件中有 ${dropped} 条记录缺少片名或格式不对，已忽略`)
-        setImportList(list)
+        const parsed = parseBackup(data)
+        if (parsed.dropped > 0) toast.warning(`文件中有 ${parsed.dropped} 条记录缺少片名或格式不对，已忽略`)
+        setBackup(parsed)
       } catch (err) {
         toast.error(err instanceof SchemaTooNewError
           ? '导入失败：这个文件来自更新版本的应用，请先刷新页面升级'
-          : '导入失败：请使用本站导出的 JSON 文件')
+          : '导入失败：请选择影见或网页版导出的有效 JSON 文件')
       }
     }
     reader.readAsText(file)
     e.target.value = ''
   }
 
-  const doMergeImport = () => {
-    if (!importList) return
-    const { added, skipped } = mergeRecords(importList)
-    toast.success(
-      added > 0
-        ? `合并完成：新增 ${added} 条${skipped > 0 ? `，跳过重复 ${skipped} 条` : ''}`
-        : `没有新记录，${skipped} 条全部重复`
-    )
-    setImportList(null)
-  }
-
-  const doReplaceImport = () => {
-    if (!importList) return
-    withUndo(`已整体替换为文件中的 ${importList.length} 条记录`, () => importRecords(importList))
-    setImportList(null)
+  const doImport = (replace: boolean) => {
+    if (!backup) return
+    if (replace && !backup.full && !backup.cinemaCorrections && !Object.keys(backup.posters).length) {
+      withUndo(`已整体替换为文件中的 ${backup.records.length} 条记录`, () => importBackup(backup, true))
+      return
+    }
+    const { added, skipped } = importBackup(backup, replace)
+    toast.success(`已导入 ${added} 条记录${skipped ? `，跳过重复 ${skipped} 条` : ''}${backup.full ? '，已恢复备份附加数据' : ''}`)
   }
 
   const btnCls = 'border-input bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -231,7 +225,11 @@ export default function Home() {
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-52 border-border p-1">
-                <MenuItem icon={Download} label="导出 JSON" hint="完整备份" onClick={() => { setDataMenuOpen(false); handleExportJson() }} />
+                {isCustomized && <MenuItem icon={Download} label="导出完整备份" onClick={() => {
+                  setDataMenuOpen(false)
+                  handleExportBackup()
+                }} />}
+                <MenuItem icon={Download} label="导出 JSON" hint="仅记录" onClick={() => { setDataMenuOpen(false); handleExportJson() }} />
                 <MenuItem icon={FileSpreadsheet} label="导出 CSV" hint="表格软件" onClick={() => { setDataMenuOpen(false); handleExportCsv() }} />
                 <MenuItem icon={Upload} label="导入 JSON" onClick={() => { setDataMenuOpen(false); fileRef.current?.click() }} />
                 {isCustomized && <>
@@ -290,14 +288,14 @@ export default function Home() {
           <div className="mb-6 flex items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-400/10 px-4 py-3 text-sm">
             <Info className="h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
             <span className="flex-1 text-foreground">
-              {lastExport === 0
+              {!lastSync && lastExport === 0
                 ? native
                   ? '你的观影数据只保存在这台设备上，还没有备份过。建议开启 WebDAV 同步，或导出一份 JSON 备份。'
                   : '你的观影数据只保存在这个浏览器里，还没有导出过备份。清除浏览器数据会导致记录丢失。'
                 : `距上次备份已超过 30 天，建议导出一份最新备份。`}
             </span>
-            <Button size="sm" className="bg-amber-500 text-stone-950 hover:bg-amber-400" onClick={handleExportJson}>
-              立即导出
+            <Button size="sm" className="bg-amber-500 text-stone-950 hover:bg-amber-400" onClick={handleExportBackup}>
+              导出完整备份
             </Button>
             <button className="text-muted-foreground hover:text-foreground" title="知道了" onClick={() => setBannerDismissed(true)}>
               <X className="h-4 w-4" />
@@ -335,7 +333,7 @@ export default function Home() {
             </TabsList>
             <TabsContent value="overview">
               <Suspense fallback={<SectionFallback />}>
-                <StatsOverview records={records} />
+                <StatsOverview demo={!isCustomized} records={records} corrections={corrections} correctCinema={correctCinema} />
               </Suspense>
             </TabsContent>
             <TabsContent value="records">
@@ -359,8 +357,8 @@ export default function Home() {
 
         <footer className="mt-10 border-t border-border/60 pt-4 text-xs text-muted-foreground">
           {native
-            ? '数据保存在这台设备上；开启 WebDAV 同步后会加密备份到你的网盘，也可在「数据」菜单导出 JSON。'
-            : '数据只保存在当前浏览器，清除浏览器数据或换设备前，请先在「数据」菜单中导出 JSON。'}
+            ? '数据保存在这台设备上；开启 WebDAV 同步后会加密备份到你的网盘，也可在「数据」菜单导出完整备份。'
+            : '数据只保存在当前浏览器，清除浏览器数据或换设备前，请先在「数据」菜单中导出完整备份。'}
           <span className="ml-2 text-muted-foreground/60">观影数据库 v{version}</span>
         </footer>
       </div>
@@ -426,12 +424,14 @@ export default function Home() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog open={!!importList} onOpenChange={v => !v && setImportList(null)}>
+      <AlertDialog open={!!backup} onOpenChange={v => !v && setBackup(null)}>
         <AlertDialogContent className="border-border bg-background text-foreground">
           <AlertDialogHeader>
-            <AlertDialogTitle>如何导入这 {importList?.length ?? 0} 条记录？</AlertDialogTitle>
+            <AlertDialogTitle>如何导入这 {backup?.records.length ?? 0} 条记录？</AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground">
-              当前已有 {records.length} 条记录。<br />
+              {isCustomized ? `当前已有 ${records.length} 条记录。` : '导入时会移除演示记录。'}<br />
+              {backup && <>{Object.keys(backup.posters).length} 条海报匹配，{Object.keys(backup.cinemaCorrections ?? {}).length} 条影院校正，均按修改时间合并。<br /></>}
+              {backup?.settings && <>同时恢复外观、识别方式和模型偏好，保留本机密钥。<br /></>}
               <strong className="text-foreground">合并</strong>：保留现有记录，重复的（片名+日期+影院+座位相同）自动跳过，适合汇总多处录入的数据。<br />
               <strong className="text-foreground">替换</strong>：清空现有数据，仅保留文件内容，恢复备份时用这个。
             </AlertDialogDescription>
@@ -439,10 +439,10 @@ export default function Home() {
           <AlertDialogFooter className="sm:justify-between">
             <AlertDialogCancel className={btnCls}>取消</AlertDialogCancel>
             <div className="flex gap-2">
-              <AlertDialogAction className="bg-amber-500 text-stone-950 hover:bg-amber-400" onClick={doMergeImport}>
+              <AlertDialogAction className="bg-amber-500 text-stone-950 hover:bg-amber-400" onClick={() => doImport(false)}>
                 合并到现有数据
               </AlertDialogAction>
-              <AlertDialogAction className="bg-rose-600 text-white hover:bg-rose-500" onClick={doReplaceImport}>
+              <AlertDialogAction className="bg-rose-600 text-white hover:bg-rose-500" onClick={() => doImport(true)}>
                 整体替换
               </AlertDialogAction>
             </div>

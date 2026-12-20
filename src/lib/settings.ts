@@ -3,7 +3,8 @@
  * localStorage 设置项打包导出为 JSON，换设备/清浏览器后一键恢复。
  * 注意：导出文件包含 API Key 明文，请妥善保管。
  */
-import { PROVIDERS, PROVIDER_STORAGE } from '@/lib/vision'
+import { OMDB_KEY_STORAGE } from './ratings'
+import { CUSTOM_BASE_STORAGE, PROVIDERS, PROVIDER_STORAGE } from '@/lib/vision'
 import { OCR_MODE_STORAGE } from '@/lib/ocr'
 import {
   TMDB_KEY_STORAGE, POSTER_CACHE_STORAGE, LEGACY_POSTER_CACHE_STORAGE,
@@ -19,6 +20,8 @@ const SETTINGS_TYPE = 'movie-db-settings'
 const SETTINGS_KEYS = [
   OCR_MODE_STORAGE,
   PROVIDER_STORAGE,
+  CUSTOM_BASE_STORAGE,
+  OMDB_KEY_STORAGE,
   TMDB_KEY_STORAGE,
   THEME_STORAGE,
   POSTER_CACHE_STORAGE,

@@ -17,7 +17,7 @@ import { Capacitor } from '@capacitor/core'
 import { isCapacitorShell } from '@/lib/platform'
 import type { MovieRecord, MovieDraft } from '@/types/movie'
 import { CURRENCIES, CURRENCY_NAMES, FORMAT_OPTIONS, SPECIAL_HALL_OPTIONS, normalizeDate } from '@/types/movie'
-import { extractFromImage, fileToDataUrl } from '@/lib/vision'
+import { extractFromImage, fileToDataUrl, getModel, visionConfigured } from '@/lib/vision'
 import { getOcrMode, ocrExtract } from '@/lib/ocr'
 
 interface Props {
@@ -94,7 +94,8 @@ export default function MovieFormDialog({ open, onOpenChange, initial, onSubmit,
     try {
       setExtracting(true)
       setOcrPct(null)
-      const dataUrl = await fileToDataUrl(file)
+      if (mode === 'ai' && !visionConfigured()) throw new Error('NO_API_KEY')
+      const dataUrl = await fileToDataUrl(file, mode === 'ai')
       setPreview(dataUrl)
       const result =
         mode === 'local'
@@ -105,13 +106,14 @@ export default function MovieFormDialog({ open, onOpenChange, initial, onSubmit,
         ...result,
         cinema: result.cinema ?? f.cinema,
         currency: result.currency ?? f.currency,
-        region: result.cinema ? suggestRegion(result.cinema) : f.region,
+        region: result.region || (result.cinema ? suggestRegion(result.cinema) : f.region),
       }))
       if (result.price !== null && result.price !== undefined) setPriceText(String(result.price))
       const filled: string[] = []
       if (result.title) filled.push('片名')
       if (result.date) filled.push('日期')
       if (result.cinema) filled.push('影院')
+      if (result.region) filled.push('地区')
       if (result.hall) filled.push('影厅')
       if (result.seat) filled.push('座位')
       if (result.price !== null && result.price !== undefined) filled.push('票价')
@@ -124,7 +126,7 @@ export default function MovieFormDialog({ open, onOpenChange, initial, onSubmit,
     } catch (e) {
       const msg = e instanceof Error ? e.message : '识别失败'
       if (msg === 'NO_API_KEY') {
-        toast.error('未配置 API Key，请在设置中填入，或切换为「本地 OCR」', { duration: 5000 })
+        toast.error('云端 AI 配置不完整，请检查设置，或切换为「本地 OCR」', { duration: 5000 })
         onNeedSettings()
       } else {
         toast.error(msg)
@@ -212,7 +214,9 @@ export default function MovieFormDialog({ open, onOpenChange, initial, onSubmit,
           <DialogTitle>{initial ? '编辑记录' : '新增观影记录'}</DialogTitle>
         </DialogHeader>
 
-        {/* 截图识别区 */}
+        <button type="button" disabled={extracting} onClick={onNeedSettings} className="max-w-full truncate text-left text-xs text-muted-foreground hover:text-foreground">
+          票根识别 · {getOcrMode() === 'local' ? '本地 OCR' : visionConfigured() ? getModel() : '云端 AI 待配置'} ›
+        </button>
         <div
           onClick={() => !extracting && !isCapacitorShell() && fileRef.current?.click()}
           className="group relative cursor-pointer overflow-hidden rounded-lg border border-dashed border-input transition-colors hover:border-amber-500/60"

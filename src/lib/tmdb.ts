@@ -80,7 +80,7 @@ export function migrateLegacyCache(raw: unknown): PosterEntries {
 }
 
 /**
- * 合并两份条目表：修改时间新的胜；时间相同时 a 胜。
+ * 合并两份条目表：修改时间新的胜；时间相同时有匹配的优先，两者都有时 a 胜。
  * 调用方约定 a 是更权威的一方（同步时 a = 远端）：各设备的自动匹配都是 0，
  * 先同步上去的设备的结果就成为基准，后来的设备不会用自己的自动结果覆盖它。
  */
@@ -88,14 +88,14 @@ export function mergePosterEntries(a: PosterEntries, b: PosterEntries): PosterEn
   const out: PosterEntries = { ...b }
   for (const [k, e] of Object.entries(a)) {
     const cur = out[k]
-    if (!cur || e.updatedAt >= cur.updatedAt) out[k] = e
+    if (!cur || e.updatedAt > cur.updatedAt || (e.updatedAt === cur.updatedAt && (e.match !== null || cur.match === null))) out[k] = e
   }
   return out
 }
 
-/** 条目表指纹：判断有无未同步的改动。自动条目内容可能不同但指纹相同，由合并的「a 胜」规则收敛 */
+/** 条目表指纹：判断有无未同步的改动。自动条目的空结果被补齐时，时间仍为 0 */
 export function posterEntriesKey(e: PosterEntries): string {
-  return Object.keys(e).sort().map(k => `${k}@${e[k].updatedAt}`).join(',')
+  return Object.keys(e).sort().map(k => `${k}@${e[k].updatedAt}${e[k].match === null ? '?' : ''}`).join(',')
 }
 
 function loadPosterEntries(): PosterEntries {

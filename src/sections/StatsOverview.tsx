@@ -1,4 +1,4 @@
-import { useMemo, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from 'react'
 import {
   ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, PieChart, Pie, Cell, BarChart, LabelList,
@@ -8,14 +8,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import type { MovieRecord } from '@/types/movie'
 import { brandColor, formatPrice } from '@/types/movie'
 import { overallStats, spendByCurrency, byYear, byFormat, topCinemas, byMonth, topRewatched, dayCounts, yoyCompare } from '@/lib/stats'
 import { chartPalette, useTheme } from '@/hooks/useTheme'
 import { getPosterCache, subscribePosters } from '@/lib/tmdb'
 import { downloadFile } from '@/lib/download'
 import { toast } from 'sonner'
+import Featured from './Featured'
+import type { MapProps } from './ViewingMap'
 
+const ViewingMap = lazy(() => import('./ViewingMap'))
 const NARROW_QUERY = '(max-width: 639px)'
 function subscribeNarrow(fn: () => void) {
   const mq = window.matchMedia(NARROW_QUERY)
@@ -24,7 +26,8 @@ function subscribeNarrow(fn: () => void) {
 }
 const isNarrow = () => window.matchMedia(NARROW_QUERY).matches
 
-export default function StatsOverview({ records }: { records: MovieRecord[] }) {
+export default function StatsOverview({ records, ...locations }: MapProps) {
+  const [mapOpen, setMapOpen] = useState(false)
   // 手机宽度：横向条形图的名称列收窄并截断，避免把柱条挤没、撑出横向滚动
   const narrow = useSyncExternalStore(subscribeNarrow, isNarrow)
   const clipLabel = (v: string) => (narrow && v.length > 8 ? v.slice(0, 7) + '…' : v)
@@ -142,10 +145,11 @@ export default function StatsOverview({ records }: { records: MovieRecord[] }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        {cards.map((c, i) => (
-          // 手机端两列：奇数张时最后一张占满整行，避免留空位
-          <Card key={c.label} className={`border-border bg-card py-0 ${i === cards.length - 1 && cards.length % 2 ? 'col-span-2 md:col-span-1' : ''}`}>
+      {!!filtered.length && <Featured key={year} records={filtered} all={records} />}
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {cards.map((c) => (
+          <Card key={c.label} className="border-border bg-card py-0">
             <CardContent className="flex items-center gap-3 p-4">
               <div className="rounded-lg bg-amber-400/10 p-2">
                 <c.icon className="h-5 w-5 text-amber-500 dark:text-amber-400" />
@@ -157,7 +161,21 @@ export default function StatsOverview({ records }: { records: MovieRecord[] }) {
             </CardContent>
           </Card>
         ))}
+        <button onClick={() => setMapOpen(true)} className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 text-left shadow-sm hover:border-amber-500">
+          <MapPin className="h-9 w-9 shrink-0 rounded-lg bg-amber-400/10 p-2 text-amber-500" />
+          <span><span className="block text-xs text-muted-foreground">观影地图 ›</span>
+            <span className="text-xl font-semibold">{s.regions}</span> <span className="text-xs">座城市</span>
+          </span>
+        </button>
       </div>
+      <Dialog open={mapOpen} onOpenChange={setMapOpen}>
+        <DialogContent aria-describedby={undefined} className="flex h-[100dvh] max-w-full flex-col gap-0 rounded-none border-0 p-0 sm:max-w-full">
+          <DialogTitle className="px-5 py-4 text-base">观影地图 · {isAll ? '全部年份' : year}</DialogTitle>
+          {mapOpen && <Suspense fallback={<Loader2 className="m-auto animate-spin" />}>
+            <ViewingMap records={filtered} {...locations} />
+          </Suspense>}
+        </DialogContent>
+      </Dialog>
 
       {yoy && (yoy.prevCount > 0 || yoy.prevSpend > 0) && (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-lg border border-border bg-card px-4 py-3 text-sm">

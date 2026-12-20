@@ -17,51 +17,100 @@ export interface VisionProvider {
 
 export const PROVIDER_STORAGE = 'movie-db-vision-provider'
 
+export const CUSTOM_BASE_STORAGE = 'movie-db-custom-base-url'
+
 export const PROVIDERS: VisionProvider[] = [
   {
-    id: 'moonshot',
-    name: 'Moonshot（Kimi）',
-    baseUrl: 'https://api.moonshot.cn/v1',
-    consoleUrl: 'platform.moonshot.cn',
-    keyStorage: 'movie-db-apikey',   // 沿用旧 Key，老用户无感迁移
-    modelStorage: 'movie-db-model',
-    defaultModel: 'kimi-k2.7-code',
-    models: [
-      'kimi-k2.7-code',
-      'kimi-k3',
-      'moonshot-v1-128k-vision-preview',
-      'moonshot-v1-32k-vision-preview',
-      'moonshot-v1-8k-vision-preview',
-      'kimi-thinking-preview',
-    ],
+    id: 'deepseek', name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1', consoleUrl: 'platform.deepseek.com',
+    defaultModel: 'deepseek-flash', models: ['deepseek-flash'],
   },
   {
-    id: 'deepseek',
-    name: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com/v1',
-    consoleUrl: 'platform.deepseek.com',
-    keyStorage: 'movie-db-deepseek-key',
-    modelStorage: 'movie-db-deepseek-model',
-    defaultModel: 'deepseek-v4-flash-vision-exp',
-    models: ['deepseek-v4-flash-vision-exp'],
+    id: 'moonshot', name: 'Moonshot（Kimi）',
+    baseUrl: 'https://api.moonshot.cn/v1', consoleUrl: 'platform.moonshot.cn',
+    defaultModel: 'kimi-k2.5', models: ['kimi-k2.5', 'kimi-k3', 'kimi-k3.1-pro', 'kimi-k3.1-pro-highspeed'],
   },
-]
+  {
+    id: 'qwen', name: '通义千问（百炼）',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', consoleUrl: 'bailian.console.aliyun.com',
+    defaultModel: 'qwen3.6-flash', models: ['qwen3.6-flash', 'qwen3.6-plus', 'qwen4-max', 'qwen-vl-max'],
+  },
+  {
+    id: 'ark', name: '火山方舟（豆包）',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', consoleUrl: 'console.volcengine.com/ark',
+    defaultModel: 'doubao-seed-1-6-vision-250815', models: ['doubao-seed-1-6-vision-250815', 'doubao-1-5-vision-pro-32k-250115'],
+  },
+  {
+    id: 'gemini', name: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', consoleUrl: 'aistudio.google.com',
+    defaultModel: 'gemini-2.5-flash', models: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'],
+  },
+  {
+    id: 'openai', name: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1', consoleUrl: 'platform.openai.com',
+    defaultModel: 'gpt-4.1-mini', models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini'],
+  },
+  {
+    id: 'custom', name: '自定义（OpenAI 兼容）',
+    baseUrl: '', consoleUrl: '任意支持 /chat/completions 的服务',
+    defaultModel: '', models: [],
+  },
+].map(p => ({
+  ...p,
+  keyStorage: p.id === 'moonshot' ? 'movie-db-apikey' : `movie-db-${p.id}-key`,
+  modelStorage: p.id === 'moonshot' ? 'movie-db-model' : `movie-db-${p.id}-model`,
+}))
+
+export function normalizeBaseUrl(raw: string): string {
+  try {
+    const url = new URL(raw.trim())
+    if (!['https:', 'http:'].includes(url.protocol) || url.search || url.hash) return ''
+    return url.origin + url.pathname.replace(/\/+$/, '').replace(/\/(chat\/completions|models)$/i, '')
+  } catch { return '' }
+}
 
 export function getProvider(): VisionProvider {
-  const id = localStorage.getItem(PROVIDER_STORAGE)
-  return PROVIDERS.find(p => p.id === id) ?? PROVIDERS[0]
+  const id = localStorage.getItem(PROVIDER_STORAGE) || (localStorage.getItem('movie-db-apikey') ? 'moonshot' : 'deepseek')
+  const provider = PROVIDERS.find(p => p.id === id) ?? PROVIDERS[0]
+  return provider.id === 'custom'
+    ? { ...provider, baseUrl: normalizeBaseUrl(localStorage.getItem(CUSTOM_BASE_STORAGE) ?? '') }
+    : provider
 }
 
 export function getApiKey(p: VisionProvider = getProvider()): string {
-  return localStorage.getItem(p.keyStorage) ?? ''
+  return localStorage.getItem(p.keyStorage)?.trim() ?? ''
 }
 
 export function getModel(p: VisionProvider = getProvider()): string {
-  return localStorage.getItem(p.modelStorage) || p.defaultModel
+  return localStorage.getItem(p.modelStorage)?.trim() || p.defaultModel
+}
+
+export function visionConfigured(p = getProvider()) {
+  return !!(p.baseUrl && getApiKey(p) && getModel(p))
+}
+
+export async function availableModels(base: string, key: string, signal: AbortSignal): Promise<string[]> {
+  const response = await fetch(`${base}/models`, {
+    headers: { Authorization: `Bearer ${key.trim()}` }, signal, cache: 'no-store',
+  })
+  if (response.status === 401) throw new Error('API Key 无效，请检查后重试')
+  if (response.status === 403) throw new Error('该 Key 无权读取模型列表，可手动输入模型 ID')
+  if (!response.ok) throw new Error(`无法获取模型列表（HTTP ${response.status}），可手动输入模型 ID`)
+  const json = await response.json()
+  if (!Array.isArray(json?.data)) throw new Error('接口未返回标准模型列表，可手动输入模型 ID')
+  const ids: string[] = json.data.map((m: { id?: string }) => m?.id).filter((id: unknown) => typeof id === 'string' && id.trim())
+  return [...new Set(ids)]
+}
+
+export function modelChoices(ids: string[], recommended: string[]) {
+  const priority = (id: string) => /vision|-vl|flash|k2\.5|k3/i.test(id) ? 0
+    : /gemini|gpt-[456]|qwen[34]|doubao|claude/i.test(id) ? 1 : 2
+  return ids.filter(id => !recommended.includes(id) && !/embedding|tts|whisper|rerank|moderation/i.test(id))
+    .sort((a, b) => priority(a) - priority(b) || a.localeCompare(b, 'en', { numeric: true }))
 }
 
 /** 读取图片文件并压缩为 JPEG dataURL（最长边 1600px） */
-export function fileToDataUrl(file: File | Blob): Promise<string> {
+export function fileToDataUrl(file: File | Blob, maskCodes = false): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     const url = URL.createObjectURL(file)
@@ -74,7 +123,11 @@ export function fileToDataUrl(file: File | Blob): Promise<string> {
       const ctx = canvas.getContext('2d')
       if (!ctx) return reject(new Error('canvas 不可用'))
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-      resolve(canvas.toDataURL('image/jpeg', 0.92))
+      const encode = () => canvas.toDataURL('image/jpeg', 0.92)
+      if (!maskCodes) return resolve(encode())
+      import('./maskCodes').then(({ maskTicketCodes }) => maskTicketCodes(ctx))
+        .then(() => resolve(encode()))
+        .catch(() => reject(new Error('票码遮挡失败，未上传截图，请重试或使用本地 OCR')))
     }
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片读取失败')) }
     img.src = url
@@ -87,6 +140,7 @@ const PROMPT = `这是一张电影取票/购票页面的截图（可能来自淘
   "title": "影片名（字符串）",
   "date": "放映日期，格式 YYYY.MM.DD（月日不足两位补零），如 2026.03.15（字符串）",
   "format": "影片拷贝版本，优先从这些值中选：${FORMAT_OPTIONS.join('、')}（字符串）",
+  "city": "影院所在城市，无法确定填空字符串",
   "cinema": "影院全称，含分店名（字符串）",
   "hall": "影厅名称（字符串）",
   "seat": "座位，如 5排13座；多张票用空格分隔（字符串）",
@@ -101,25 +155,27 @@ const PROMPT = `这是一张电影取票/购票页面的截图（可能来自淘
 - format 注意区分新旧标注：票面写「杜比影院」也按新标注填「杜比视界 2D / 杜比视界 3D」
 - 无法确定的字段：字符串填 ""，price/note/special 填 null`
 
-/** 调用 Kimi 视觉模型，从截图提取观影信息 */
+/** 调用所选视觉模型，从截图提取观影信息 */
 export async function extractFromImage(dataUrl: string): Promise<Partial<MovieDraft>> {
   const provider = getProvider()
   const apiKey = getApiKey(provider)
   if (!apiKey) throw new Error('NO_API_KEY')
 
-  // 部分新模型（K2.7 Code / K3 / thinking 系）锁死 temperature=1，直接发 1；
-  // 其余模型先带 0.1，若服务端明确报 temperature 不支持再用 1 重试
-  const locked = /thinking|k2\.\d|k3/i.test(getModel(provider))
-  let res = await send(provider, apiKey, dataUrl, locked ? 1 : 0.1)
+  if (!provider.baseUrl) throw new Error('请在设置中填写有效的 Base URL')
+  const model = getModel(provider)
+  if (!model) throw new Error('请在设置中填写视觉模型 ID')
+  const locked = /thinking|reasoner|k2\.\d|k3|\bo[134](-|$)|gpt-[56]/i.test(model)
+  const request = (temperature: number) => send(provider, apiKey, model, dataUrl, temperature)
+  let res = await request(locked ? 1 : 0.1)
   if (res.status === 400 && !locked) {
     const text = await res.clone().text().catch(() => '')
-    if (/temperature/i.test(text)) res = await send(provider, apiKey, dataUrl, 1)
+    if (/temperature/i.test(text)) res = await request(1)
     else return throwHttpError(res.status, text)
   }
 
   if (res.status === 401) throw new Error(`${provider.name} API Key 无效，请检查设置`)
   if (res.status === 404) {
-    throw new Error(`模型「${getModel(provider)}」不存在或当前 Key 无权限，请到设置中更换模型（如 ${provider.defaultModel}）`, { cause: 'MODEL_NOT_FOUND' })
+    throw new Error(`模型「${model}」不存在或无权限，请检查接口地址和模型 ID`, { cause: 'MODEL_NOT_FOUND' })
   }
   if (!res.ok) {
     const text = await res.text().catch(() => '')
@@ -135,7 +191,7 @@ function throwHttpError(status: number, text: string): never {
   throw new Error(`识别请求失败（${status}）${text.slice(0, 120)}`)
 }
 
-function send(provider: VisionProvider, apiKey: string, dataUrl: string, temperature: number) {
+function send(provider: VisionProvider, apiKey: string, model: string, dataUrl: string, temperature: number) {
   return fetch(`${provider.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -143,14 +199,14 @@ function send(provider: VisionProvider, apiKey: string, dataUrl: string, tempera
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: getModel(provider),
+      model,
       temperature,
       messages: [
         {
           role: 'user',
           content: [
             { type: 'image_url', image_url: { url: dataUrl } },
-            { type: 'text', text: PROMPT },
+            { type: 'text', text: `今天是 ${new Date().toLocaleDateString('zh-CN')}。\n${PROMPT}` },
           ],
         },
       ],
@@ -176,6 +232,7 @@ function parseExtraction(content: string): Partial<MovieDraft> {
     title: str('title'),
     date: str('date'),
     format: str('format') || '2D',
+    region: str('city'),
     cinema: str('cinema'),
     hall: str('hall'),
     seat: str('seat'),
