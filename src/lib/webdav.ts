@@ -49,6 +49,15 @@ export function loadSyncConfig(): SyncConfig | null {
   }
 }
 
+/** 下载或加密期间可能已换账号、口令或同步范围。 */
+export function checkSyncConfig(config: SyncConfig) {
+  const current = loadSyncConfig()
+  if (current?.url !== config.url || current.username !== config.username ||
+      current.passphrase !== config.passphrase || current.syncApiKeys !== config.syncApiKeys) {
+    throw new Error('WebDAV 同步设置已更改，请重新同步')
+  }
+}
+
 export function saveSyncConfig(config: SyncConfig) {
   localStorage.setItem(SYNC_CONFIG_STORAGE, JSON.stringify(config))
 }

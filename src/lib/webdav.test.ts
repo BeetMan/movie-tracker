@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { syncNow, probeSyncEnabled, loadSyncConfig, SyncError, type SyncConfig } from '@/lib/webdav'
+import { syncNow, probeSyncEnabled, loadSyncConfig, saveSyncConfig, checkSyncConfig, SyncError, type SyncConfig } from '@/lib/webdav'
 import { decryptText, encryptText, utf8ToB64, b64ToUtf8, SyncDecryptError } from '@/lib/syncCrypto'
 import type { Snapshot, SyncPayload } from '@/lib/records'
 import type { PosterEntries } from '@/lib/tmdb'
@@ -92,13 +92,14 @@ describe('syncNow', () => {
     expect(plain.records[0].id).toBe('a')
   })
 
-  it('下载期间更改同步设置时，在上传本机 Key 前取消', async () => {
+  it.each([{ passphrase: '新口令' }, { username: 'another' }, { syncApiKeys: false }])('下载期间更改同步设置 %o，取消上传本机 Key', async patch => {
     const { calls, files } = fakeDavServer()
     const local = { ...snap([]), schema: 5, apiKeys: { tmdb: { value: 'local', updatedAt: 1 } } }
-    const checkConfig = () => {
-      if (calls.some(c => c.method === 'GET')) throw new Error('配置已变更')
-    }
-    await expect(syncNow({ ...config, syncApiKeys: true }, local, undefined, checkConfig)).rejects.toThrow('配置已变更')
+    const initial = { ...config, syncApiKeys: true }
+    saveSyncConfig(initial)
+    const pending = syncNow(initial, local, undefined, () => checkSyncConfig(initial))
+    saveSyncConfig({ ...initial, ...patch })
+    await expect(pending).rejects.toThrow('同步设置已更改')
     expect(calls.map(c => c.method)).toEqual(['MKCOL', 'GET'])
     expect(files.size).toBe(0)
   })

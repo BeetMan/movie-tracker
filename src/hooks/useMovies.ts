@@ -7,7 +7,7 @@ import { SCHEMA_VERSION, setCinemaCorrection, withApiKeys, deriveYear, mergeInto
 import type { CinemaCorrection, Snapshot, SyncPayload, SyncedApiKeys } from '@/lib/records'
 import { OMDB_KEY_STORAGE } from '@/lib/ratings'
 import { TMDB_KEY_STORAGE, getPosterEntries, mergePosterEntries, replacePosterEntries, subscribePosters } from '@/lib/tmdb'
-import { LAST_SYNC_KEY, loadSyncConfig, syncNow as davSyncNow } from '@/lib/webdav'
+import { LAST_SYNC_KEY, checkSyncConfig, loadSyncConfig, syncNow as davSyncNow } from '@/lib/webdav'
 import { apiKeyChanges, readApiKeySettings, type ApiKeyChanges } from '@/lib/settings'
 import { applyPreferences, downloadBackup, type Backup } from '@/lib/backup'
 import { downloadFile, todayStamp } from '@/lib/download'
@@ -163,15 +163,8 @@ export function useMovies() {
     try {
       const includeKeys = config.syncApiKeys === true
       const input = syncInputOf(dbRef.current)
-      // 下载或加密期间可能已换账号或关闭 Key 同步，上传前和写回本机前都要检查。
-      const checkConfig = () => {
-        const current = loadSyncConfig()
-        if (current?.url !== config.url || current.username !== config.username || current.syncApiKeys !== config.syncApiKeys) {
-          throw new Error('WebDAV 同步设置已更改，请重新同步')
-        }
-      }
-      const merged = await davSyncNow(config, input, undefined, checkConfig)
-      checkConfig()
+      const merged = await davSyncNow(config, input, undefined, () => checkSyncConfig(config))
+      checkSyncConfig(config)
       // 关闭 Key 同步时远端槽位只在 WebDAV 读改写中保留，不写入本机。
       const remote = includeKeys ? merged : withApiKeys(merged)
       let pulled = snapshotKey(remote) !== snapshotKey(input)
