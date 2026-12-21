@@ -92,6 +92,17 @@ describe('syncNow', () => {
     expect(plain.records[0].id).toBe('a')
   })
 
+  it('下载期间更改同步设置时，在上传本机 Key 前取消', async () => {
+    const { calls, files } = fakeDavServer()
+    const local = { ...snap([]), schema: 5, apiKeys: { tmdb: { value: 'local', updatedAt: 1 } } }
+    const checkConfig = () => {
+      if (calls.some(c => c.method === 'GET')) throw new Error('配置已变更')
+    }
+    await expect(syncNow({ ...config, syncApiKeys: true }, local, undefined, checkConfig)).rejects.toThrow('配置已变更')
+    expect(calls.map(c => c.method)).toEqual(['MKCOL', 'GET'])
+    expect(files.size).toBe(0)
+  })
+
   it('远端有数据：合并后两端记录都在，合并结果上传', async () => {
     const { files } = fakeDavServer()
     // 预置远端：记录 b
@@ -224,12 +235,26 @@ describe('loadSyncConfig', () => {
     store.set('movie-db-sync-config', JSON.stringify({ url: 'https://x' }))
     expect(loadSyncConfig()).toBeNull()
   })
-  it('字段齐全返回完整配置', () => {
+  it('字段齐全返回完整配置（syncApiKeys 默认关闭）', () => {
     store.set('movie-db-sync-config', JSON.stringify({
       url: 'https://x', username: 'u', password: 'p', passphrase: 'ph', autoSync: true,
     }))
     expect(loadSyncConfig()?.autoSync).toBe(true)
+    expect(loadSyncConfig()?.syncApiKeys).toBe(false)
   })
+})
+
+it('关闭 Key 同步时不传 apiKeys，仍原样保留远端已同步的 Key', async () => {
+  const { files } = fakeDavServer()
+  const apiKeys = { tmdb: { value: 'remote-tmdb', updatedAt: 123 } }
+  const remote = { ...snap([]), schema: 5, apiKeys }
+  files.set(FILE_URL, await encryptText(JSON.stringify(remote), '口令'))
+  const merged = await syncNow(config, snap([rec({ id: 'a', updatedAt: 30 })]))
+  expect(merged.schema).toBe(5)
+  expect(merged.apiKeys).toEqual(apiKeys)
+  const uploaded = JSON.parse(await decryptText(files.get(FILE_URL)!, '口令')) as SyncPayload
+  expect(uploaded.schema).toBe(5)
+  expect(uploaded.apiKeys).toEqual(apiKeys)
 })
 
 it('首次创建和已有文件冲突时重新读取并合并最新远端', async () => {

@@ -1,5 +1,7 @@
-import { parseSyncPayload, snapshotRecords, type SyncPayload } from './records'
+import { parseSyncPayload, payloadSchema, snapshotRecords, type SyncPayload } from './records'
 import { getOcrMode, OCR_MODE_STORAGE } from './ocr'
+import { OMDB_KEY_STORAGE } from './ratings'
+import { TMDB_KEY_STORAGE } from './tmdb'
 import { CUSTOM_BASE_STORAGE, getProvider, normalizeBaseUrl, PROVIDERS, PROVIDER_STORAGE } from './vision'
 import { setThemePref, THEME_STORAGE } from '@/hooks/useTheme'
 import { downloadFile, todayStamp } from './download'
@@ -20,6 +22,8 @@ interface Preferences extends NativePreferences {
   visionProvider?: string
   visionCustomBaseURL?: string
   visionModels?: Record<string, string>
+  tmdbKey?: string
+  omdbKey?: string
 }
 
 export interface Backup extends SyncPayload {
@@ -42,12 +46,21 @@ function nativePreferences(): NativePreferences {
   return JSON.parse(localStorage.getItem(EXTRA_SETTINGS) ?? '{}')
 }
 
+export function backupKeyNames(settings?: Preferences): string[] {
+  const names: string[] = []
+  if (typeof settings?.tmdbKey === 'string' && settings.tmdbKey.trim()) names.push('TMDB')
+  if (typeof settings?.omdbKey === 'string' && settings.omdbKey.trim()) names.push('OMDb')
+  return names
+}
+
 export function fullBackup(payload: SyncPayload) {
   const visionModels: Record<string, string> = {}
   for (const p of PROVIDERS) {
     const model = localStorage.getItem(p.modelStorage)
     if (model) visionModels[p.id] = model
   }
+  const tmdbKey = (localStorage.getItem(TMDB_KEY_STORAGE) ?? '').trim()
+  const omdbKey = (localStorage.getItem(OMDB_KEY_STORAGE) ?? '').trim()
   const settings: Preferences = {
     ...nativePreferences(),
     appearance: localStorage.getItem(THEME_STORAGE) ?? 'system',
@@ -55,8 +68,14 @@ export function fullBackup(payload: SyncPayload) {
     visionProvider: getProvider().id,
     visionCustomBaseURL: normalizeBaseUrl(localStorage.getItem(CUSTOM_BASE_STORAGE) ?? ''),
     visionModels,
+    ...(tmdbKey ? { tmdbKey } : {}),
+    ...(omdbKey ? { omdbKey } : {}),
   }
-  return { _type: 'yingjian-backup', version: 1, exportedAt: new Date().toISOString(), ...payload, settings }
+  const { records, tombstones, posters, cinemaCorrections } = payload
+  return {
+    _type: 'yingjian-backup', version: 1, exportedAt: new Date().toISOString(),
+    schema: payloadSchema(cinemaCorrections), records, tombstones, posters, cinemaCorrections, settings,
+  }
 }
 
 export function downloadBackup(payload: SyncPayload) {
@@ -89,6 +108,12 @@ export function applyPreferences(s: Preferences) {
     const aliases = extra.ticketAliases ?? { titles: {}, cinemas: {}, halls: {} }
     for (const k of ['titles', 'cinemas', 'halls'] as const) aliases[k] = { ...aliases[k], ...s.ticketAliases[k] }
     extra.ticketAliases = aliases
+  }
+  if (typeof s.tmdbKey === 'string' && s.tmdbKey.trim()) {
+    localStorage.setItem(TMDB_KEY_STORAGE, s.tmdbKey.trim())
+  }
+  if (typeof s.omdbKey === 'string' && s.omdbKey.trim()) {
+    localStorage.setItem(OMDB_KEY_STORAGE, s.omdbKey.trim())
   }
   localStorage.setItem(EXTRA_SETTINGS, JSON.stringify(extra))
   return { keepGateway }

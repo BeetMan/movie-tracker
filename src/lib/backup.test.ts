@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { applyPreferences, fullBackup, parseBackup } from './backup'
+import { applyPreferences, backupKeyNames, fullBackup, parseBackup } from './backup'
 import { getModel, getProvider, CUSTOM_BASE_STORAGE } from './vision'
 import { getOcrMode } from './ocr'
 import { userSnapshot, loadSnapshot } from '@/hooks/useMovies'
@@ -13,16 +13,19 @@ beforeEach(() => {
   })
 })
 
-it('完整备份保留影见的附加数据和偏好，排除本机密钥与同步配置', () => {
+it('完整备份保留影见的附加数据、偏好与 TMDB / OMDb Key，排除云端 AI 密钥与同步配置', () => {
   const settings = {
     visionMode: 'cloud', visionProvider: 'qwen', visionModels: { qwen: 'test-vl' },
     homeLayout: 'tickets', ignoredCinemaMerges: ['A|B'],
     ticketAliases: { titles: { a: 'A' }, halls: {}, cinemas: {} },
+    tmdbKey: 'tmdb-backup-key',
+    omdbKey: 'omdb-backup-key',
   }
   const payload = {
-    schema: 4, records: [], tombstones: [{ id: 'gone', deletedAt: 10 }],
+    schema: 5, records: [], tombstones: [{ id: 'gone', deletedAt: 10 }],
     cinemaCorrections: { '杭州\n影院': { updatedAt: 50 } },
     posters: { 'A|2025': { match: null, updatedAt: 15 } },
+    apiKeys: { tmdb: { value: 'top-level-key', updatedAt: 99 } },
   }
   const file = parseBackup({ ...payload, _type: 'yingjian-backup', version: 1, settings })
   store.set('movie-db-qwen-key', 'private-key')
@@ -31,9 +34,36 @@ it('完整备份保留影见的附加数据和偏好，排除本机密钥与同�
   expect(getProvider().id).toBe('qwen')
   expect(getModel()).toBe('test-vl')
   expect(getOcrMode()).toBe('ai')
+  expect(store.get('movie-db-tmdb-key')).toBe('tmdb-backup-key')
+  expect(store.get('movie-db-omdb-key')).toBe('omdb-backup-key')
   const out = fullBackup(payload)
-  expect(out).toMatchObject({ ...payload, settings })
+  expect(out.schema).toBe(4)
+  expect('apiKeys' in out).toBe(false)
+  expect(out).toMatchObject({
+    tombstones: payload.tombstones,
+    cinemaCorrections: payload.cinemaCorrections,
+    posters: payload.posters,
+    settings,
+  })
   expect(JSON.stringify(out)).not.toContain('private-')
+  expect(JSON.stringify(out)).not.toContain('top-level-key')
+})
+
+it('完整备份与导入提示只包含本机已填写的 Key，不会复用远端槽位', () => {
+  const out = fullBackup({
+    schema: 5, records: [], posters: {}, tombstones: [],
+    apiKeys: { tmdb: { value: 'remote-only', updatedAt: 42 } },
+  })
+  expect(out.schema).toBe(3)
+  expect(JSON.stringify(out)).not.toContain('remote-only')
+  expect(backupKeyNames(out.settings)).toEqual([])
+
+  store.set('movie-db-tmdb-key', 'local')
+  const incoming = { tmdbKey: '   ', omdbKey: ' omdb ' }
+  expect(backupKeyNames(incoming)).toEqual(['OMDb'])
+  applyPreferences(incoming)
+  expect(store.get('movie-db-tmdb-key')).toBe('local')
+  expect(store.get('movie-db-omdb-key')).toBe('omdb')
 })
 
 it('导入偏好不会将原有自定义密钥转给另一个网关', () => {

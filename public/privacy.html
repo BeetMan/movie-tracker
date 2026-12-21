@@ -225,8 +225,8 @@
         </div>
         <h1 data-lang="zh">隐私政策</h1>
         <h1 data-lang="en">Privacy Policy</h1>
-        <p class="meta" data-lang="zh">适用范围：iOS / iPadOS 应用「影见」（<code>app.yingjian</code>）、「影见识票」分享扩展及网页版 · 更新日期：2026 年 12 月 19 日</p>
-        <p class="meta" data-lang="en">Applies to: 影见 / Cinema Journal for iOS &amp; iPadOS (<code>app.yingjian</code>), Share Extension, and Web app · Last updated: December 19, 2026</p>
+        <p class="meta" data-lang="zh">适用范围：iOS / iPadOS 应用「影见」（<code>app.yingjian</code>）、「影见识票」分享扩展及网页版 · 更新日期：2026 年 12 月 22 日</p>
+        <p class="meta" data-lang="en">Applies to: 影见 / Cinema Journal for iOS &amp; iPadOS (<code>app.yingjian</code>), Share Extension, and Web app · Last updated: December 22, 2026</p>
       </div>
       <div class="lang-toggle" role="tablist" aria-label="Language">
         <button type="button" id="btn-zh" class="active" onclick="setLang('zh')">中文</button>
@@ -247,7 +247,7 @@
         <p>你在「影见」中录入或导入的全部内容——包括观影记录（片名、日期、影院、影厅、制式、座位、票价、备注等）、海报匹配缓存、本地留档的票根原图以及应用偏好设置——默认仅存储在你的设备本地。</p>
         <ul>
           <li><strong>分享扩展（影见识票）</strong>：通过系统 App Group（<code>group.app.yingjian</code>）在扩展与主应用之间临时传递你主动分享的票根图片，主应用读取导入后即清空队列。</li>
-          <li><strong>凭据保护</strong>：若你自行配置了 WebDAV 密码、加密口令或第三方 API Key，iOS / iPadOS 端会将其保存在系统 Keychain 中，且不包含在完整离线备份文件内。</li>
+          <li><strong>凭据保护</strong>：若你自行配置了 WebDAV 密码、加密口令或第三方 API Key，iOS / iPadOS 端会将其保存在系统 Keychain 中。云端 AI 视觉识别 Key 与 WebDAV 凭据不参与同步，也不写入完整离线备份。TMDB / OMDb Key 默认只保存在本机，可手动开启端到端加密同步。关闭同步会保留网盘中已有的 Key。完整离线备份包含本机已填写的明文 TMDB / OMDb Key。</li>
         </ul>
       </section>
 
@@ -274,13 +274,13 @@
 
       <section>
         <h2>4. 网页版在线演示说明</h2>
-        <p>本页所在的网页版演示站点（<code>beetya.ng/movie/</code>）为纯前端静态页面，观影记录仅保存在浏览器 <code>localStorage</code> 中。网页版使用本地 OCR，云端识别可选。API Key 保存在本地，手动导出的设置文件含明文 Key 和同步配置。与 iOS / iPadOS 原生应用不同，网页版引入了 <a href="https://vibecafe.ai" rel="noopener noreferrer">vibecafe.ai</a> 访问统计脚本，用于基础页面访问统计。iOS / iPadOS 原生应用<strong>不包含</strong>该脚本。</p>
+        <p>本页所在的网页版演示站点（<code>beetya.ng/movie/</code>）为纯前端静态页面，观影记录仅保存在浏览器 <code>localStorage</code> 中。网页版使用本地 OCR，云端识别可选。API Key 保存在本地，单独导出的设置文件包含明文 API Key、WebDAV 密码和加密口令。与 iOS / iPadOS 原生应用不同，网页版引入了 <a href="https://vibecafe.ai" rel="noopener noreferrer">vibecafe.ai</a> 访问统计脚本，用于基础页面访问统计。iOS / iPadOS 原生应用<strong>不包含</strong>该脚本。</p>
       </section>
 
       <section>
         <h2>5. 数据导出、删除与控制权</h2>
         <ul>
-          <li>你可随时在「设置」中以 JSON / CSV 格式导出记录，或创建包含海报缓存与非敏感设置的完整离线备份。</li>
+          <li>你可随时在「设置」中以 JSON / CSV 格式导出记录，或创建包含海报缓存、偏好设置及明文 TMDB / OMDb Key 的完整离线备份（不含云端 AI Key 与同步密码）。</li>
           <li>你可随时删除单条记录或移除已留档的票根原图；已启用 WebDAV 同步时，删除操作会同步至其他已连接设备。</li>
           <li>卸载应用或清除浏览器站点数据即可移除全部本地数据。</li>
         </ul>
@@ -303,7 +303,7 @@
         <p>All content you enter or import—including screening logs (title, date, cinema, auditorium, format, seat, price, notes), poster match caches, optional archived ticket photos, and preferences—is stored locally on your device by default.</p>
         <ul>
           <li><strong>Share Extension (影见识票)</strong>: Uses the system App Group (<code>group.app.yingjian</code>) strictly as a temporary inbox to pass a ticket image you share into the main app, which clears the item upon import.</li>
-          <li><strong>Credential Protection</strong>: Optional WebDAV passwords, encryption passphrases, and API keys are stored in the system Keychain on iOS / iPadOS and are excluded from full offline backups.</li>
+          <li><strong>Credential Protection</strong>: Optional WebDAV passwords, encryption passphrases, and API keys are stored in the system Keychain on iOS / iPadOS. Cloud AI vision keys and WebDAV credentials are excluded from sync and full offline backups. TMDB / OMDb keys stay on your device unless you enable end-to-end encrypted sync or export a full offline backup. Turning off key sync leaves existing keys on your WebDAV server. Full offline backups include saved TMDB / OMDb keys in plaintext.</li>
         </ul>
       </section>
 
@@ -330,13 +330,13 @@
 
       <section>
         <h2>4. Note on the Web Demo</h2>
-        <p>The web demo hosted at <code>beetya.ng/movie/</code> stores records in browser <code>localStorage</code>. The web app uses local OCR by default and offers optional cloud recognition. Keys are stored locally. Exported settings include plaintext API keys and sync configuration. Unlike the native iOS / iPadOS app, the web demo includes the <a href="https://vibecafe.ai" rel="noopener noreferrer">vibecafe.ai</a> analytics script for basic page-view counts. The native iOS / iPadOS app does <strong>not</strong> include this script.</p>
+        <p>The web demo hosted at <code>beetya.ng/movie/</code> stores records in browser <code>localStorage</code>. The web app uses local OCR by default and offers optional cloud recognition. Keys are stored locally. Separate settings exports include plaintext API keys, WebDAV passwords and encryption passphrases. Unlike the native iOS / iPadOS app, the web demo includes the <a href="https://vibecafe.ai" rel="noopener noreferrer">vibecafe.ai</a> analytics script for basic page-view counts. The native iOS / iPadOS app does <strong>not</strong> include this script.</p>
       </section>
 
       <section>
         <h2>5. Export, Deletion &amp; Control</h2>
         <ul>
-          <li>You can export your records as JSON or CSV, or create a full offline backup (excluding secrets), at any time in Settings.</li>
+          <li>You can export your records as JSON or CSV, or create a full offline backup (including plaintext TMDB / OMDb keys, excluding cloud AI keys and sync credentials), at any time in Settings.</li>
           <li>You can delete individual records or archived ticket photos at any time; when WebDAV sync is enabled, deletions propagate across your synced devices.</li>
           <li>Uninstalling the app or clearing browser site data removes all local data.</li>
         </ul>

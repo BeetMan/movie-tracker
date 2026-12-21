@@ -117,7 +117,7 @@ describe('parseSnapshot（v1 → v2 迁移）', () => {
     expect(s.tombstones).toEqual([{ id: 'b', deletedAt: 9 }])
   })
   it('版本过新抛 SchemaTooNewError', () => {
-    expect(() => parseSnapshot({ schema: 5, records: [] })).toThrow(SchemaTooNewError)
+    expect(() => parseSnapshot({ schema: 6, records: [] })).toThrow(SchemaTooNewError)
   })
   it('不是快照抛错', () => {
     expect(() => parseSnapshot({ records: [] })).toThrow()
@@ -276,6 +276,37 @@ describe('sortRecords', () => {
     sortRecords(list, 'price', true)
     expect(ids(list)).toEqual(before)
   })
+})
+
+it('API Key 同步使用 schema 5，合并遵循时间戳优先、同时间非空与远端优先', () => {
+  const remote = parseSyncPayload({
+    schema: 5,
+    records: [],
+    tombstones: [],
+    apiKeys: { tmdb: { value: 'remote-tmdb', updatedAt: 0 } },
+  })
+  expect(remote.schema).toBe(5)
+  const local = parseSyncPayload({
+    schema: 5,
+    records: [],
+    tombstones: [],
+    apiKeys: { tmdb: { value: 'local-tmdb', updatedAt: 0 }, omdb: { value: 'local-omdb', updatedAt: 0 } },
+  })
+  const merged = mergeSyncPayloads(remote, local)
+  expect(merged.schema).toBe(5)
+  expect(merged.apiKeys).toEqual({
+    tmdb: { value: 'remote-tmdb', updatedAt: 0 },
+    omdb: { value: 'local-omdb', updatedAt: 0 },
+  })
+  expect(syncPayloadKey(merged)).not.toBe(syncPayloadKey(remote))
+
+  // 同时间：非空胜空串
+  const emptyTie = parseSyncPayload({ schema: 5, records: [], apiKeys: { tmdb: { value: '', updatedAt: 0 } } })
+  expect(mergeSyncPayloads(emptyTie, local).apiKeys?.tmdb?.value).toBe('local-tmdb')
+
+  // 更新时间戳更大的清空操作必须传播
+  const cleared = parseSyncPayload({ schema: 5, records: [], apiKeys: { tmdb: { value: '', updatedAt: 500 } } })
+  expect(mergeSyncPayloads(remote, cleared).apiKeys?.tmdb).toEqual({ value: '', updatedAt: 500 })
 })
 
 it('影院校正随本地编辑保存，清除后不会被旧快照恢复', () => {

@@ -12,7 +12,8 @@ import { useMovies, exportJson, exportCsv, LAST_EXPORT_KEY } from '@/hooks/useMo
 import { useTheme, type ThemePref } from '@/hooks/useTheme'
 import { isNativeShell } from '@/lib/platform'
 import { loadSyncConfig } from '@/lib/webdav'
-import { setKeyInvalidHandler } from '@/lib/tmdb'
+import { getTmdbKey, setKeyInvalidHandler } from '@/lib/tmdb'
+import { OMDB_KEY_STORAGE } from '@/lib/ratings'
 import SyncButton from '@/sections/SyncButton'
 
 // 各区块按需加载：图表（recharts）、日历、识别等重依赖不进首屏主包
@@ -31,12 +32,12 @@ function SectionFallback() {
 }
 import type { MovieRecord, MovieDraft } from '@/types/movie'
 import { listRegions, normalizeDate } from '@/types/movie'
-import { parseBackup, type Backup } from '@/lib/backup'
+import { backupKeyNames, parseBackup, type Backup } from '@/lib/backup'
 import { SchemaTooNewError } from '@/lib/records'
 import { version } from '../../package.json'
 
 export default function Home() {
-  const { corrections, correctCinema, records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, clearDemoRecords, importBackup, exportBackup, resetToBase, isCustomized, suggestRegion, baseCount, sync, syncing, lastSync, syncError } = useMovies()
+  const { corrections, correctCinema, records, addRecord, updateRecord, deleteRecord, restoreRecords, restoreAll, deleteMany, setRegionFor, clearDemoRecords, importBackup, exportBackup, resetToBase, isCustomized, suggestRegion, baseCount, sync, syncing, lastSync, syncError, recordApiKeyChanges } = useMovies()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<MovieRecord | null>(null)
   const [deleting, setDeleting] = useState<MovieRecord | null>(null)
@@ -54,7 +55,10 @@ export default function Home() {
   const { theme, preference, setPreference } = useTheme()
   const native = isNativeShell()
   // 原生 App 总能同步（直连 WebDAV），按钮常驻；网页版只有配置过同步（部署启用了代理）才显示
-  const showSync = native || !!loadSyncConfig()
+  const syncConfig = loadSyncConfig()
+  const showSync = native || !!syncConfig
+  const restoredKeys = backupKeyNames(backup?.settings)
+  const exportsKeys = !!(getTmdbKey().trim() || localStorage.getItem(OMDB_KEY_STORAGE)?.trim())
   useEffect(() => {
     setKeyInvalidHandler(() => toast.error('TMDB API Key 无效，请在设置中检查', { duration: 5000 }))
   }, [])
@@ -225,7 +229,7 @@ export default function Home() {
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="end" className="w-52 border-border p-1">
-                {isCustomized && <MenuItem icon={Download} label="导出完整备份" onClick={() => {
+                {isCustomized && <MenuItem icon={Download} label="导出完整备份" hint={exportsKeys ? '含明文 Key' : undefined} onClick={() => {
                   setDataMenuOpen(false)
                   handleExportBackup()
                 }} />}
@@ -293,6 +297,7 @@ export default function Home() {
                   ? '你的观影数据只保存在这台设备上，还没有备份过。建议开启 WebDAV 同步，或导出一份 JSON 备份。'
                   : '你的观影数据只保存在这个浏览器里，还没有导出过备份。清除浏览器数据会导致记录丢失。'
                 : `距上次备份已超过 30 天，建议导出一份最新备份。`}
+              {exportsKeys && '完整备份含明文 TMDB / OMDb Key，请妥善保管。'}
             </span>
             <Button size="sm" className="bg-amber-500 text-stone-950 hover:bg-amber-400" onClick={handleExportBackup}>
               导出完整备份
@@ -376,7 +381,7 @@ export default function Home() {
         suggestHalls={suggestHalls}
         findDuplicate={findDuplicate}
       />}
-      {settingsMounted && <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} sync={sync} syncing={syncing} focusSync={settingsFocusSync} />}
+      {settingsMounted && <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} sync={sync} syncing={syncing} focusSync={settingsFocusSync} onApiKeysSaved={recordApiKeyChanges} />}
       </Suspense>
 
       <AlertDialog open={!!deleting} onOpenChange={v => !v && setDeleting(null)}>
@@ -431,7 +436,11 @@ export default function Home() {
             <AlertDialogDescription className="text-muted-foreground">
               {isCustomized ? `当前已有 ${records.length} 条记录。` : '导入时会移除演示记录。'}<br />
               {backup && <>{Object.keys(backup.posters).length} 条海报匹配，{Object.keys(backup.cinemaCorrections ?? {}).length} 条影院校正，均按修改时间合并。<br /></>}
-              {backup?.settings && <>同时恢复外观、识别方式和模型偏好，保留本机密钥。<br /></>}
+              {backup?.settings && <>同时恢复外观、识别方式和模型偏好，保留本机的云端识别 Key 和 WebDAV 凭据。<br /></>}
+              {restoredKeys.length > 0 && <strong className="text-foreground">
+                合并和替换都会用备份中的 {restoredKeys.join(' / ')} Key 覆盖本机对应的 Key。
+                {syncConfig?.syncApiKeys && '更改会参与 WebDAV 同步。'}<br />
+              </strong>}
               <strong className="text-foreground">合并</strong>：保留现有记录，重复的（片名+日期+影院+座位相同）自动跳过，适合汇总多处录入的数据。<br />
               <strong className="text-foreground">替换</strong>：清空现有数据，仅保留文件内容，恢复备份时用这个。
             </AlertDialogDescription>

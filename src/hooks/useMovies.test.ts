@@ -7,7 +7,13 @@ vi.stubGlobal('localStorage', {
   removeItem: (k: string) => { store.delete(k) },
 })
 
-const { loadSnapshot, readStoredRecords, STORAGE_KEY, LEGACY_STORAGE_KEY } = await import('@/hooks/useMovies')
+const { loadSnapshot, readStoredRecords, updateApiKeySnapshot, userSnapshot, STORAGE_KEY, LEGACY_STORAGE_KEY } = await import('@/hooks/useMovies')
+
+const { apiKeyChanges, importSettings, readApiKeySettings } = await import('@/lib/settings')
+const { applyPreferences } = await import('@/lib/backup')
+const { saveSyncConfig, SYNC_CONFIG_STORAGE } = await import('@/lib/webdav')
+const { TMDB_KEY_STORAGE } = await import('@/lib/tmdb')
+const { OMDB_KEY_STORAGE } = await import('@/lib/ratings')
 
 beforeEach(() => store.clear())
 
@@ -54,5 +60,71 @@ describe('readStoredRecords（紧急导出）', () => {
     expect(readStoredRecords()!.map(r => r.title)).toEqual(['旧'])
     store.set(STORAGE_KEY, JSON.stringify({ schema: 2, records: [{ id: 'x', title: '新' }] }))
     expect(readStoredRecords()!.map(r => r.title)).toEqual(['新'])
+  })
+})
+
+describe('TMDB / OMDb 同步槽位', () => {
+  const config = { url: 'https://a.example/dav/', username: 'user', password: 'pw', passphrase: 'pass', syncApiKeys: true, autoSync: false }
+  const stored = {
+    schema: 5, records: [], tombstones: [],
+    apiKeys: { tmdb: { value: 'A', updatedAt: 10 }, omdb: { value: '', updatedAt: 20 } },
+  }
+  beforeEach(() => {
+    saveSyncConfig(config)
+    store.set(STORAGE_KEY, JSON.stringify(stored))
+    store.set(TMDB_KEY_STORAGE, 'A')
+  })
+
+  it('演示模式仅同步 Key，清空演示数据后仍保留清除标记', () => {
+    store.delete(STORAGE_KEY)
+    const demo = loadSnapshot()
+    const seeded = updateApiKeySnapshot(demo, { syncApiKeysEnabled: true })
+    expect(seeded.records).toBe(demo.records)
+    expect(userSnapshot(seeded).records).toEqual([])
+    store.delete(TMDB_KEY_STORAGE)
+    const cleared = updateApiKeySnapshot(seeded, { tmdb: '' })
+    expect(cleared.records).toBe(demo.records)
+    expect(userSnapshot(cleared).apiKeys?.tmdb).toEqual({ value: '', updatedAt: expect.any(Number) })
+  })
+
+  it('关闭时清掉旧槽位，再启用只用本机非空值做种子', () => {
+    const before = readApiKeySettings()
+    saveSyncConfig({ ...config, syncApiKeys: false })
+    expect(updateApiKeySnapshot(stored, apiKeyChanges(before)).apiKeys).toBeUndefined()
+    expect(loadSnapshot().apiKeys).toBeUndefined()
+    const disabled = readApiKeySettings()
+    store.delete(TMDB_KEY_STORAGE)
+    store.set(OMDB_KEY_STORAGE, 'B')
+    saveSyncConfig(config)
+    expect(updateApiKeySnapshot(stored, apiKeyChanges(disabled)).apiKeys).toEqual({ omdb: { value: 'B', updatedAt: 0 } })
+  })
+
+  it.each([{ username: 'another' }, { url: 'https://b.example/dav/' }])('导入设置切换网盘 %o 不沿用原账号的时间戳和清除标记', patch => {
+    let db = loadSnapshot()
+    const data = { [SYNC_CONFIG_STORAGE]: JSON.stringify({ ...config, ...patch }) }
+    importSettings(JSON.stringify({ _type: 'movie-db-settings', data }), changes => { db = updateApiKeySnapshot(db, changes) })
+    expect(db.apiKeys).toEqual({ tmdb: { value: 'A', updatedAt: 0 } })
+  })
+
+  it('同账号导入设置更新旧槽位，手动清空保留清除时间', () => {
+    let db = loadSnapshot()
+    const data = { [TMDB_KEY_STORAGE]: ' B ' }
+    importSettings(JSON.stringify({ _type: 'movie-db-settings', data }), changes => { db = updateApiKeySnapshot(db, changes) })
+    expect(db.apiKeys?.tmdb?.value).toBe('B')
+    expect(db.apiKeys?.tmdb?.updatedAt).toBeGreaterThan(10)
+    const before = readApiKeySettings()
+    store.set(TMDB_KEY_STORAGE, '')
+    const cleared = updateApiKeySnapshot(db, apiKeyChanges(before))
+    expect(cleared.apiKeys?.tmdb?.value).toBe('')
+    expect(cleared.apiKeys?.tmdb?.updatedAt).toBeGreaterThan(10)
+  })
+
+  it('完整备份只给实际改变的 Key 更新时间', () => {
+    const before = readApiKeySettings()
+    applyPreferences({ tmdbKey: ' A ', omdbKey: 'B' })
+    const db = updateApiKeySnapshot(stored, apiKeyChanges(before))
+    expect(db.apiKeys?.tmdb).toEqual(stored.apiKeys.tmdb)
+    expect(db.apiKeys?.omdb?.value).toBe('B')
+    expect(db.apiKeys?.omdb?.updatedAt).toBeGreaterThan(20)
   })
 })

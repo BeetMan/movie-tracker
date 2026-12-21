@@ -92,6 +92,22 @@ describe('ensurePosters 自动匹配队列', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('旧 Key 返回 401 时用新 Key 重试，不清空匹配队列', async () => {
+    const t = await load()
+    const onInvalid = vi.fn()
+    t.setKeyInvalidHandler(onInvalid)
+    const fetchMock = vi.fn(async (url: URL) => url.searchParams.get('api_key') === 'old'
+      ? new Response('', { status: 401 })
+      : Response.json({ results: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    store.set(t.TMDB_KEY_STORAGE, 'old')
+    t.ensurePosters(['甲', '乙', '丙', '丁'].map(title => ({ title, year: 2020 })))
+    store.set(t.TMDB_KEY_STORAGE, 'new')
+    await vi.waitFor(() => expect(t.isMatchingPosters()).toBe(false))
+    expect(onInvalid).not.toHaveBeenCalled()
+    expect(Object.keys(t.getPosterEntries())).toHaveLength(4)
+  })
+
   it('网络错误不写缓存；Key 无效只提示一次', async () => {
     const t = await load()
     store.set('movie-db-tmdb-key', 'bad')

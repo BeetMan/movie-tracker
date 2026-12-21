@@ -271,7 +271,7 @@ function pump() {
       })
       .catch(e => {
         // 网络等错误不写缓存，下次进页面重试；Key 无效时清空队列，免得每条都报一次
-        if (e instanceof Error && e.message === 'TMDB_KEY_INVALID') {
+        if (e instanceof Error && e.message === 'TMDB_KEY_INVALID' && apiKey === getTmdbKey()) {
           for (const j of queue) pending.delete(j.key)
           queue.length = 0
           if (!keyInvalidNotified) {
@@ -283,6 +283,7 @@ function pump() {
       .finally(() => {
         running -= 1
         pending.delete(job.key)
+        if (apiKey !== getTmdbKey()) ensurePosters([job])
         pump()
         notifyMatching()
       })

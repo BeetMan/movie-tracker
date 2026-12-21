@@ -115,30 +115,100 @@ export interface CinemaCorrection {
 }
 export type CinemaCorrections = Record<string, CinemaCorrection>
 
+export interface SyncedApiKey {
+  value: string
+  updatedAt: number
+}
+export interface SyncedApiKeys {
+  tmdb?: SyncedApiKey
+  omdb?: SyncedApiKey
+}
+
 /**
  * 数据快照：本地存储（movie-db-v2）与同步文件共用的格式。
  * 手动导出的 JSON 备份仍是纯记录数组，保证旧版本也能导入。
  */
 export interface Snapshot {
   cinemaCorrections?: CinemaCorrections
+  apiKeys?: SyncedApiKeys
   schema: number
   records: MovieRecord[]
   tombstones: Tombstone[]
 }
 
-/** 不含影院校正时沿用 schema 3，手动校正与清除记录需要 schema 4 */
+/** 不含影院校正与 API Key 时沿用 schema 3；含影院校正用 schema 4；含 API Key 用 schema 5 */
 export const SCHEMA_VERSION = 3
 const LOCATION_SCHEMA = 4
+const API_KEYS_SCHEMA = 5
 
-function locationFields(entries?: CinemaCorrections) {
-  return entries && Object.keys(entries).length
-    ? { schema: LOCATION_SCHEMA, cinemaCorrections: entries }
-    : { schema: SCHEMA_VERSION }
+function normalizeApiKeys(apiKeys?: SyncedApiKeys): SyncedApiKeys | undefined {
+  if (!apiKeys) return undefined
+  const out: SyncedApiKeys = {}
+  if (apiKeys.tmdb) out.tmdb = apiKeys.tmdb
+  if (apiKeys.omdb) out.omdb = apiKeys.omdb
+  return out.tmdb || out.omdb ? out : undefined
+}
+
+export function payloadSchema(entries?: CinemaCorrections, apiKeys?: SyncedApiKeys): number {
+  if (normalizeApiKeys(apiKeys)) return API_KEYS_SCHEMA
+  if (entries && Object.keys(entries).length) return LOCATION_SCHEMA
+  return SCHEMA_VERSION
+}
+
+function metaFields(entries?: CinemaCorrections, apiKeys?: SyncedApiKeys) {
+  const keys = normalizeApiKeys(apiKeys)
+  const hasLocations = !!(entries && Object.keys(entries).length)
+  return {
+    schema: payloadSchema(entries, keys),
+    ...(hasLocations ? { cinemaCorrections: entries } : {}),
+    ...(keys ? { apiKeys: keys } : {}),
+  }
+}
+
+export function withApiKeys(snapshot: Snapshot, apiKeys?: SyncedApiKeys): Snapshot {
+  const { cinemaCorrections, ...rest } = snapshot
+  delete rest.apiKeys
+  return { ...rest, ...metaFields(cinemaCorrections, apiKeys) }
 }
 
 export function setCinemaCorrection(snapshot: Snapshot, key: string, location: CinemaCorrection['location'], updatedAt: number): Snapshot {
   const entry = location ? { location, updatedAt } : { updatedAt }
-  return { ...snapshot, ...locationFields({ ...snapshot.cinemaCorrections, [key]: entry }) }
+  const corrections = { ...snapshot.cinemaCorrections, [key]: entry }
+  return { ...snapshot, ...metaFields(corrections, snapshot.apiKeys) }
+}
+
+function readApiKeys(raw: unknown): SyncedApiKeys | undefined {
+  if (raw == null) return undefined
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('NOT_SNAPSHOT')
+  const o = raw as Record<string, unknown>
+  const out: SyncedApiKeys = {}
+  for (const slot of ['tmdb', 'omdb'] as const) {
+    const entry = o[slot]
+    if (entry == null) continue
+    if (typeof entry !== 'object' || Array.isArray(entry)) throw new Error('NOT_SNAPSHOT')
+    const e = entry as Record<string, unknown>
+    if (typeof e.value !== 'string' || !Number.isFinite(e.updatedAt)) throw new Error('NOT_SNAPSHOT')
+    out[slot] = { value: e.value, updatedAt: e.updatedAt as number }
+  }
+  return normalizeApiKeys(out)
+}
+
+export function mergeSyncedApiKeys(a?: SyncedApiKeys, b?: SyncedApiKeys): SyncedApiKeys | undefined {
+  const pick = (x?: SyncedApiKey, y?: SyncedApiKey): SyncedApiKey | undefined => {
+    if (!x) return y
+    if (!y) return x
+    if (x.updatedAt !== y.updatedAt) return x.updatedAt > y.updatedAt ? x : y
+    if (Boolean(x.value) !== Boolean(y.value)) return x.value ? x : y
+    return x
+  }
+  return normalizeApiKeys({ tmdb: pick(a?.tmdb, b?.tmdb), omdb: pick(a?.omdb, b?.omdb) })
+}
+
+export function apiKeysKey(keys?: SyncedApiKeys): string {
+  const parts: string[] = []
+  if (keys?.tmdb) parts.push(`tmdb=${keys.tmdb.updatedAt}:${keys.tmdb.value}`)
+  if (keys?.omdb) parts.push(`omdb=${keys.omdb.updatedAt}:${keys.omdb.value}`)
+  return parts.join(',')
 }
 
 function readCorrections(raw: unknown): CinemaCorrections | undefined {
@@ -181,9 +251,11 @@ function sanitizeTombstones(raw: unknown, liveIds: Set<string>): Tombstone[] {
 export function parseSnapshot(raw: unknown): Snapshot {
   if (Array.isArray(raw)) return { schema: SCHEMA_VERSION, records: sanitizeRecords(raw).records, tombstones: [] }
   const records = sanitizeRecords(snapshotRecords(raw)).records
-  const tombstones = sanitizeTombstones((raw as Record<string, unknown>).tombstones, new Set(records.map(r => r.id)))
-  const corrections = readCorrections((raw as Record<string, unknown>).cinemaCorrections)
-  return { ...locationFields(corrections), records, tombstones }
+  const obj = raw as Record<string, unknown>
+  const tombstones = sanitizeTombstones(obj.tombstones, new Set(records.map(r => r.id)))
+  const corrections = readCorrections(obj.cinemaCorrections)
+  const apiKeys = readApiKeys(obj.apiKeys)
+  return { ...metaFields(corrections, apiKeys), records, tombstones }
 }
 
 /** 从快照文件里取出原始记录数组（不清洗），版本过新抛 SchemaTooNewError，不是快照抛 NOT_SNAPSHOT */
@@ -192,7 +264,7 @@ export function snapshotRecords(raw: unknown): unknown[] {
   const o = raw as Record<string, unknown>
   const schema = num(o.schema)
   if (schema === null || !Array.isArray(o.records)) throw new Error('NOT_SNAPSHOT')
-  if (schema > LOCATION_SCHEMA) throw new SchemaTooNewError(schema)
+  if (schema > API_KEYS_SCHEMA) throw new SchemaTooNewError(schema)
   return o.records
 }
 
@@ -224,7 +296,7 @@ export function stampChanges(prev: Snapshot, next: MovieRecord[], now: number): 
   for (const r of prev.records) {
     if (!nextIds.has(r.id)) tombstones.push({ id: r.id, deletedAt: now })
   }
-  return { ...locationFields(prev.cinemaCorrections), records, tombstones }
+  return { ...metaFields(prev.cinemaCorrections, prev.apiKeys), records, tombstones }
 }
 
 /** 两个版本谁胜出：修改时间新的胜；时间相同时按内容比较，保证各设备合并结果一致 */
@@ -259,7 +331,8 @@ export function mergeSnapshots(a: Snapshot, b: Snapshot): Snapshot {
   for (const [key, entry] of Object.entries(b.cinemaCorrections ?? {})) {
     if (!corrections[key] || entry.updatedAt > corrections[key].updatedAt) corrections[key] = entry
   }
-  return { ...locationFields(corrections), records, tombstones }
+  const apiKeys = mergeSyncedApiKeys(a.apiKeys, b.apiKeys)
+  return { ...metaFields(corrections, apiKeys), records, tombstones }
 }
 
 /**
@@ -271,7 +344,7 @@ export function snapshotKey(s: Snapshot): string {
   const recs = s.records.map(r => `${r.id}=${r.updatedAt}`).sort()
   const tombs = s.tombstones.map(t => `${t.id}~${t.deletedAt}`).sort()
   const locations = Object.entries(s.cinemaCorrections ?? {}).map(([key, e]) => `${key}=${e.updatedAt}`).sort()
-  return recs.join(',') + '|' + tombs.join(',') + '|' + locations.join(',')
+  return recs.join(',') + '|' + tombs.join(',') + '|' + locations.join(',') + '|' + apiKeysKey(s.apiKeys)
 }
 
 /**

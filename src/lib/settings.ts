@@ -11,7 +11,7 @@ import {
   getPosterEntries, mergePosterEntries, migrateLegacyCache, reloadPosterEntries, replacePosterEntries,
 } from '@/lib/tmdb'
 import { THEME_STORAGE } from '@/hooks/useTheme'
-import { SYNC_CONFIG_STORAGE } from '@/lib/webdav'
+import { loadSyncConfig, SYNC_CONFIG_STORAGE } from '@/lib/webdav'
 import { downloadFile, todayStamp } from '@/lib/download'
 
 const SETTINGS_TYPE = 'movie-db-settings'
@@ -29,6 +29,35 @@ const SETTINGS_KEYS = [
   SYNC_CONFIG_STORAGE,
   ...PROVIDERS.flatMap(p => [p.keyStorage, p.modelStorage]),
 ]
+
+export interface ApiKeyChanges {
+  tmdb?: string
+  omdb?: string
+  syncApiKeysEnabled?: boolean
+  accountChanged?: boolean
+  autoSyncEnabled?: boolean
+}
+
+export function readApiKeySettings() {
+  return {
+    tmdb: (localStorage.getItem(TMDB_KEY_STORAGE) ?? '').trim(),
+    omdb: (localStorage.getItem(OMDB_KEY_STORAGE) ?? '').trim(),
+    config: loadSyncConfig(),
+  }
+}
+
+/** 保存设置和两种备份导入都按实际写入前后的本机值判断变更。 */
+export function apiKeyChanges(before: ReturnType<typeof readApiKeySettings>): ApiKeyChanges {
+  const { tmdb, omdb, config } = readApiKeySettings()
+  const prev = before.config
+  return {
+    tmdb: tmdb === before.tmdb ? undefined : tmdb,
+    omdb: omdb === before.omdb ? undefined : omdb,
+    syncApiKeysEnabled: !!prev?.syncApiKeys === !!config?.syncApiKeys ? undefined : !!config?.syncApiKeys,
+    accountChanged: prev?.url !== config?.url || prev?.username !== config?.username,
+    autoSyncEnabled: !prev?.autoSync && !!config?.autoSync,
+  }
+}
 
 export function exportSettings() {
   const data: Record<string, string> = {}
@@ -48,11 +77,12 @@ export function exportSettings() {
 }
 
 /** 导入设置备份，返回写入的设置项数量；格式不合法时抛错 */
-export function importSettings(raw: string): number {
+export function importSettings(raw: string, onApiKeysSaved?: (changes: ApiKeyChanges) => void): number {
   const parsed = JSON.parse(raw) as { _type?: string; data?: unknown }
   if (parsed._type !== SETTINGS_TYPE || typeof parsed.data !== 'object' || parsed.data === null) {
     throw new Error('格式不正确')
   }
+  const before = readApiKeySettings()
   let count = 0
   const data = parsed.data as Record<string, unknown>
   for (const [k, v] of Object.entries(data)) {
@@ -72,5 +102,6 @@ export function importSettings(raw: string): number {
     } catch { /* ignore */ }
   }
   if (count === 0) throw new Error('文件里没有可导入的设置项')
+  onApiKeysSaved?.(apiKeyChanges(before))
   return count
 }

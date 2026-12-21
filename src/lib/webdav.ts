@@ -26,6 +26,8 @@ export interface SyncConfig {
   /** 加密口令，只存在于本地，所有设备要填同一个 */
   passphrase: string
   autoSync: boolean
+  /** 是否随 WebDAV 加密同步 TMDB / OMDb API Key（默认关闭，需手动开启） */
+  syncApiKeys?: boolean
 }
 
 export function loadSyncConfig(): SyncConfig | null {
@@ -40,6 +42,7 @@ export function loadSyncConfig(): SyncConfig | null {
       password: String(o.password),
       passphrase: String(o.passphrase),
       autoSync: o.autoSync === true,
+      syncApiKeys: o.syncApiKeys === true,
     }
   } catch {
     return null
@@ -112,7 +115,12 @@ function checkStatus(status: number, what: string) {
  * 远端是首次同步（404）时直接以本地为准上传。
  * 远端文件解密失败 / 版本过新时不覆盖，抛错交给用户处理。
  */
-export async function syncNow(config: SyncConfig, local: SyncPayload, transport: DavTransport = getDavTransport()): Promise<SyncPayload> {
+export async function syncNow(
+  config: SyncConfig,
+  local: SyncPayload,
+  transport: DavTransport = getDavTransport(),
+  beforeUpload?: () => void,
+): Promise<SyncPayload> {
   // 目录可能已存在（405/409）或创建成功，都不影响后续
   const mkcol = await davRequest(config, transport, 'MKCOL', REMOTE_DIR + '/')
   if (mkcol.status === 401 || mkcol.status === 403) checkStatus(mkcol.status, '同步失败')
@@ -139,6 +147,7 @@ export async function syncNow(config: SyncConfig, local: SyncPayload, transport:
       condition = get.etag
     }
     const envelope = await encryptText(JSON.stringify(merged), config.passphrase)
+    beforeUpload?.()
     const put = await davRequest(config, transport, 'PUT', REMOTE_FILE, envelope, condition)
     if (put.status === 412) continue
     checkStatus(put.status, '上传失败')

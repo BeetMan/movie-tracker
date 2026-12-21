@@ -83,25 +83,40 @@ export default function SyncSettings({ config, onChange, onSyncNow, syncing }: P
             : '数据用加密口令在本地加密后才上传，网盘与中转服务器都看不到内容；口令只存在浏览器里，丢失后远端数据无法找回。'}
           坚果云用户请在「账户信息 → 安全选项」生成应用密码。
         </p>
-        <div className="flex items-center justify-between gap-3">
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
+              <Checkbox
+                checked={config.autoSync}
+                onCheckedChange={v => onChange({ autoSync: v === true })}
+                className="border-input data-[state=checked]:border-amber-500 data-[state=checked]:bg-amber-500 data-[state=checked]:text-stone-950"
+              />
+              编辑后自动同步
+            </label>
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-input bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
+              disabled={syncing}
+              onClick={onSyncNow}
+            >
+              {syncing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <CloudUpload className="mr-1.5 h-3.5 w-3.5" />}
+              {syncing ? '同步中…' : '立即同步'}
+            </Button>
+          </div>
+          <label className="flex cursor-pointer items-start gap-2 text-sm text-foreground">
             <Checkbox
-              checked={config.autoSync}
-              onCheckedChange={v => onChange({ autoSync: v === true })}
-              className="border-input data-[state=checked]:border-amber-500 data-[state=checked]:bg-amber-500 data-[state=checked]:text-stone-950"
+              checked={config.syncApiKeys === true}
+              onCheckedChange={v => onChange({ syncApiKeys: v === true })}
+              className="mt-0.5 border-input data-[state=checked]:border-amber-500 data-[state=checked]:bg-amber-500 data-[state=checked]:text-stone-950"
             />
-            编辑后自动同步
+            <span>
+              <span className="block">同步 TMDB / OMDb Key</span>
+              <span className="block text-xs leading-relaxed text-muted-foreground">
+                默认关闭。开启后，修改和清空 Key 会通过加密快照同步到其他设备。关闭后保留网盘已有的 Key。云端识别 Key 不参与同步。
+              </span>
+            </span>
           </label>
-          <Button
-            variant="outline"
-            size="sm"
-            className="border-input bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
-            disabled={syncing}
-            onClick={onSyncNow}
-          >
-            {syncing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <CloudUpload className="mr-1.5 h-3.5 w-3.5" />}
-            {syncing ? '同步中…' : '立即同步'}
-          </Button>
         </div>
         {lastSync > 0 && (
           <p className="text-xs text-muted-foreground/80">上次同步成功：{fmtSyncTime(lastSync)}</p>

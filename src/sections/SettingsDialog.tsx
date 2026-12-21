@@ -10,7 +10,7 @@ import { OMDB_KEY_STORAGE } from '@/lib/ratings'
 import { PROVIDERS, PROVIDER_STORAGE, CUSTOM_BASE_STORAGE, normalizeBaseUrl, getProvider } from '@/lib/vision'
 import { getOcrMode, OCR_MODE_STORAGE, type OcrMode } from '@/lib/ocr'
 import { TMDB_KEY_STORAGE } from '@/lib/tmdb'
-import { exportSettings, importSettings } from '@/lib/settings'
+import { apiKeyChanges, exportSettings, importSettings, readApiKeySettings, type ApiKeyChanges } from '@/lib/settings'
 import { useTheme, type ThemePref } from '@/hooks/useTheme'
 import { SYNC_CONFIG_STORAGE, saveSyncConfig } from '@/lib/webdav'
 import SyncSettings, { type SyncConfigDraft } from '@/sections/SyncSettings'
@@ -26,11 +26,13 @@ interface Props {
   syncing: boolean
   /** 打开时滚动到同步设置区（从顶栏同步按钮进来） */
   focusSync?: boolean
+  /** 设置保存或导入后通知 useMovies 更新同步槽位 */
+  onApiKeysSaved?: (changes: ApiKeyChanges) => void
 }
 
-const EMPTY_SYNC_DRAFT: SyncConfigDraft = { url: '', username: '', password: '', passphrase: '', autoSync: false }
+const EMPTY_SYNC_DRAFT: SyncConfigDraft = { url: '', username: '', password: '', passphrase: '', autoSync: false, syncApiKeys: false }
 
-export default function SettingsDialog({ open, onOpenChange, sync, syncing, focusSync }: Props) {
+export default function SettingsDialog({ open, onOpenChange, sync, syncing, focusSync, onApiKeysSaved }: Props) {
   // 同步区要等平台探测完才渲染：轮询到它出现再滚动（最多约 2 秒）
   useEffect(() => {
     if (!open || !focusSync) return
@@ -50,8 +52,13 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
   /** 各服务方的 Key / 模型独立保存，切换不互相覆盖 */
   const [creds, setCreds] = useState<Record<string, { key: string; model: string }>>({})
   const [customBase, setCustomBase] = useState('')
-  const [omdbKey, setOmdbKey] = useState('')
-  const [tmdbKey, setTmdbKey] = useState('')
+  // 未编辑的字段跟随同步结果，正在编辑的字段在同步完成后保留草稿。
+  const [omdbDraft, setOmdbDraft] = useState<string | null>(null)
+  const [tmdbDraft, setTmdbDraft] = useState<string | null>(null)
+  const savedOmdb = localStorage.getItem(OMDB_KEY_STORAGE) ?? ''
+  const savedTmdb = localStorage.getItem(TMDB_KEY_STORAGE) ?? ''
+  const omdbKey = omdbDraft ?? savedOmdb
+  const tmdbKey = tmdbDraft ?? savedTmdb
   const [syncDraft, setSyncDraft] = useState<SyncConfigDraft>(EMPTY_SYNC_DRAFT)
 
   // 对话框每次打开时在渲染期间重新加载设置（React 推荐的 adjust-state-during-render 模式，避免在 effect 中同步 setState）
@@ -62,19 +69,19 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
       setMode(getOcrMode())
       setProviderId(getProvider().id)
       setCustomBase(localStorage.getItem(CUSTOM_BASE_STORAGE) ?? '')
-      setOmdbKey(localStorage.getItem(OMDB_KEY_STORAGE) ?? '')
+      setOmdbDraft(null)
+      setTmdbDraft(null)
       setCreds(Object.fromEntries(
         PROVIDERS.map(p => [p.id, {
           key: localStorage.getItem(p.keyStorage) ?? '',
           model: localStorage.getItem(p.modelStorage) ?? '',
         }])
       ))
-      setTmdbKey(localStorage.getItem(TMDB_KEY_STORAGE) ?? '')
       // 草稿直接读原始存储：填了一半的配置也要原样回显（完整性校验在同步时做）
       let draft = EMPTY_SYNC_DRAFT
       try {
         const raw = JSON.parse(localStorage.getItem(SYNC_CONFIG_STORAGE) ?? '{}') as Partial<SyncConfigDraft>
-        draft = { ...EMPTY_SYNC_DRAFT, ...raw }
+        draft = { ...EMPTY_SYNC_DRAFT, ...raw, syncApiKeys: raw.syncApiKeys === true }
       } catch { /* 损坏按空配置 */ }
       setSyncDraft(draft)
     }
@@ -94,7 +101,7 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
     const reader = new FileReader()
     reader.onload = () => {
       try {
-        const n = importSettings(String(reader.result))
+        const n = importSettings(String(reader.result), onApiKeysSaved)
         toast.success(`已导入 ${n} 项设置，即将刷新页面生效`)
         setTimeout(() => window.location.reload(), 800)
       } catch {
@@ -107,18 +114,24 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
 
   /** 同步配置落盘（保存按钮与「立即同步」共用） */
   const persistSyncDraft = () => {
+    const before = readApiKeySettings()
+    if (omdbDraft !== null) localStorage.setItem(OMDB_KEY_STORAGE, omdbDraft.trim())
+    if (tmdbDraft !== null) localStorage.setItem(TMDB_KEY_STORAGE, tmdbDraft.trim())
     saveSyncConfig({
       url: syncDraft.url.trim(),
       username: syncDraft.username.trim(),
       password: syncDraft.password,
       passphrase: syncDraft.passphrase,
       autoSync: syncDraft.autoSync,
+      syncApiKeys: syncDraft.syncApiKeys === true,
     })
+    onApiKeysSaved?.(apiKeyChanges(before))
+    setOmdbDraft(null)
+    setTmdbDraft(null)
   }
 
   const persistSettings = () => {
     localStorage.setItem(CUSTOM_BASE_STORAGE, normalizeBaseUrl(customBase) || customBase.trim())
-    localStorage.setItem(OMDB_KEY_STORAGE, omdbKey.trim())
     localStorage.setItem(OCR_MODE_STORAGE, mode)
     localStorage.setItem(PROVIDER_STORAGE, providerId)
     for (const p of PROVIDERS) {
@@ -129,7 +142,6 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
       if (model && model !== p.defaultModel) localStorage.setItem(p.modelStorage, model)
       else localStorage.removeItem(p.modelStorage)
     }
-    localStorage.setItem(TMDB_KEY_STORAGE, tmdbKey.trim())
     persistSyncDraft()
   }
 
@@ -153,8 +165,8 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
       toast.error('请先填完 WebDAV 地址、用户名、应用密码和加密口令')
       return
     }
-    persistSyncDraft() // 同步逻辑从 localStorage 读配置，先落盘当前表单值
     try {
+      persistSyncDraft()
       const { pulled } = await sync()
       toast.success(pulled ? '同步完成，已合并远端的新变化' : '同步完成，本地已是最新')
     } catch (err) {
@@ -236,18 +248,18 @@ export default function SettingsDialog({ open, onOpenChange, sync, syncing, focu
             type="password"
             className={inputCls}
             value={tmdbKey}
-            onChange={e => setTmdbKey(e.target.value)}
+            onChange={e => setTmdbDraft(e.target.value === savedTmdb ? null : e.target.value)}
             placeholder="32 位 v3 API Key"
           />
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-            用于「海报墙」匹配影片海报。在 themoviedb.org 免费注册 → 设置 → API → 申请 Developer Key。Key 只保存在{localPlace()}里。
+            用于「海报墙」匹配影片海报。在 themoviedb.org 免费注册 → 设置 → API → 申请 Developer Key。默认仅保存在{localPlace()}里，可在下方 WebDAV 同步中手动开启加密同步；完整离线备份会包含明文 TMDB / OMDb Key。
           </p>
           <KeyCheck service="TMDB" apiKey={tmdbKey} />
         </div>
         <div className="border-t border-border pt-4">
           <Label htmlFor="omdb-key" className="mb-1.5 block text-xs text-muted-foreground">OMDb API Key（评分，可选）</Label>
           <Input id="omdb-key" type="password" className={inputCls} value={omdbKey}
-            onChange={e => setOmdbKey(e.target.value)} placeholder="OMDb API Key" />
+            onChange={e => setOmdbDraft(e.target.value === savedOmdb ? null : e.target.value)} placeholder="OMDb API Key" />
           <p className="mt-1.5 text-xs text-muted-foreground">放映时翻面查看 TMDB 评分。配置 TMDB 和 <a className="underline" href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noreferrer">OMDb</a> 后可显示 IMDb、烂番茄和 Metacritic 评分。</p>
           <KeyCheck service="OMDb" apiKey={omdbKey} />
         </div>
