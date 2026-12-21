@@ -168,7 +168,7 @@ npx wrangler deploy                      # 首次会引导 OAuth 登录
 WEBDAV_HOSTS = "dav.jianguoyun.com"   # 多个用逗号分隔；非默认端口要带上，如 nas.example.com:5006
 ```
 
-客户端和代理需一起部署。网盘需返回强 ETag 并执行条件写入。首次创建使用 `If-None-Match: *`，更新使用 `If-Match`。遇到 412 会重新下载并合并，最多尝试三次。已有文件缺少强 ETag 时只允许拉取，不覆盖。
+客户端和代理需一起部署，网盘需支持条件写入。首次创建使用 `If-None-Match: *`，更新时通过 `If-Match` 回传上次下载的强 ETag。客户端仅对坚果云（`dav.jianguoyun.com`）兼容不带引号的单个版本号。遇到 412 会重新下载并合并，最多尝试三次。已有文件缺少可用版本号时只允许拉取，不覆盖。
 
 然后重新 `npx wrangler deploy`。配置后打开「设置」会出现「多设备同步」区域，填入 WebDAV 地址、用户名、应用密码与加密口令即可。**只在你自用的部署上配置白名单**：公开访问的站点配置后任何人都能借你的 Worker 跳板请求这些 host。代理只放行白名单内的 host、仅 HTTPS、仅 WebDAV 用的几个方法、不跟随重定向。
 

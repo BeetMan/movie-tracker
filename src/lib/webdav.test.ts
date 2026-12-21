@@ -258,16 +258,24 @@ it('关闭 Key 同步时不传 apiKeys，仍原样保留远端已同步的 Key',
   expect(uploaded.apiKeys).toEqual(apiKeys)
 })
 
-it('首次创建和已有文件冲突时重新读取并合并最新远端', async () => {
+const nutstoreUrl = 'https://dav.jianguoyun.com/dav/'
+
+it.each([
+  { url: config.url, syncApiKeys: false, tags: ['"v1"', '"v2"'] },
+  { url: nutstoreUrl, syncApiKeys: false, tags: ['v1', 'v2'] },
+  { url: nutstoreUrl, syncApiKeys: true, tags: ['V1._~+/=-', 'V2._~+/=-'] },
+])('首次创建和更新遇到 412 后按新版本重新合并（$url，Key 同步 $syncApiKeys）', async ({ url, syncApiKeys, tags }) => {
   const versions = [snap([rec({ id: 'first' })]), snap([rec({ id: 'latest' })])]
   const conditions: (string | undefined)[] = []
   let uploaded: SyncPayload | undefined
-  await syncNow(config, snap([rec({ id: 'mine' })]), {
+  const local = snap([rec({ id: 'mine' })])
+  const apiKeys = syncApiKeys ? { tmdb: { value: 'local-key', updatedAt: 0 } } : undefined
+  await syncNow({ ...config, url, syncApiKeys }, apiKeys ? { ...local, schema: 5, apiKeys } : local, {
     async request({ method, condition, bodyText }) {
       if (method === 'GET') {
         const n = conditions.length
         if (!n) return { status: 404, bodyText: '' }
-        return { status: 200, etag: `"v${n}"`, bodyText: await encryptText(JSON.stringify(versions[n - 1]), '口令') }
+        return { status: 200, etag: ` \t${tags[n - 1]}\t `, bodyText: await encryptText(JSON.stringify(versions[n - 1]), '口令') }
       }
       if (method === 'PUT') {
         conditions.push(condition)
@@ -277,16 +285,23 @@ it('首次创建和已有文件冲突时重新读取并合并最新远端', asyn
       return { status: 201, bodyText: '' }
     },
   })
-  expect(conditions).toEqual(['*', '"v1"', '"v2"'])
+  expect(conditions).toEqual(['*', ...tags])
+  expect(uploaded?.apiKeys).toEqual(apiKeys)
   expect(uploaded?.records.map(r => r.id).sort()).toEqual(['latest', 'mine'])
 })
 
-it('弱 ETag 或无版本时允许只读，拒绝覆盖', async () => {
+it('网盘缺少可用 ETag 时允许只读，拒绝覆盖', async () => {
   const bodyText = await encryptText(JSON.stringify(snap([])), '口令')
-  for (const etag of [undefined, 'W/"v1"']) {
+  for (const [url, etag] of [
+    [config.url, undefined], [config.url, 'W/"v1"'], [config.url, 'v1'],
+    ['https://dav.jianguoyun.com.example.org/dav/', 'v1'],
+    [config.url, '"v1", "v2"'], [nutstoreUrl, '"v1", "v2"'],
+    [nutstoreUrl, undefined], [nutstoreUrl, '*'], [nutstoreUrl, 'W/"v1"'],
+    [nutstoreUrl, 'W/v1'], [nutstoreUrl, 'w/v1'], [nutstoreUrl, 'v1,v2'], [nutstoreUrl, 'v 1'],
+  ] as const) {
     const request = vi.fn(async () => ({ status: 200, etag, bodyText }))
-    await syncNow(config, snap([]), { request })
-    await expect(syncNow(config, snap([rec({})]), { request })).rejects.toThrow('ETag')
+    await syncNow({ ...config, url }, snap([]), { request })
+    await expect(syncNow({ ...config, url }, snap([rec({})]), { request })).rejects.toThrow('ETag')
     expect(request).toHaveBeenCalledTimes(4)
   }
 })

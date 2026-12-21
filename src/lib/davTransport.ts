@@ -15,7 +15,7 @@ export interface DavTransportRequest {
   url: string
   auth: string
   bodyText?: string
-  /** PUT 时使用上次 GET 的强 ETag，首次创建用 * */
+  /** PUT 原样回传上次 GET 的 ETag（含坚果云裸版本号），首次创建用 * */
   condition?: string
 }
 

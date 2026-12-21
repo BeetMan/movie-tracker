@@ -150,10 +150,15 @@ export async function syncNow(
       }
       merged = mergeSyncPayloads(remote, local)
       if (syncPayloadKey(merged) === syncPayloadKey(remote)) return merged
-      if (!get.etag?.startsWith('"') || !get.etag.endsWith('"')) {
-        throw new SyncError('网盘或代理未返回强 ETag，已停止覆盖远端文件')
+      const etag = get.etag?.replace(/^[ \t]+|[ \t]+$/g, '') ?? ''
+      const strong = /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(etag)
+      // 坚果云的裸版本号按原值发回 If-Match，补引号会改变条件。
+      const nutstore = new URL(config.url).hostname === 'dav.jianguoyun.com' &&
+        !/^W\//i.test(etag) && /^[A-Za-z0-9._~+/=-]+$/.test(etag)
+      if (!strong && !nutstore) {
+        throw new SyncError('网盘或代理未返回可用的文件版本号（ETag），为避免覆盖其他设备的更改，已停止上传')
       }
-      condition = get.etag
+      condition = etag
     }
     const envelope = await encryptText(JSON.stringify(merged), config.passphrase)
     beforeUpload?.()
