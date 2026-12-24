@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>隐私政策 · 影见 Android | Cinema Journal Privacy Policy</title>
+  <meta name="description" content="影见 Android 版隐私政策。了解票根识别、海报和地图服务、WebDAV 加密同步，以及如何管理、备份或删除你的观影数据。">
+  <link rel="canonical" href="https://beetya.ng/movie/privacy-android">
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --paper: #f3eee5; --card: #fffdf8; --ink: #1c1917; --muted: #6b645c;
+      --accent: #a64b07; --line: #1c191720;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #0d0c0b; --card: #1a1816; --ink: #f4f1ea; --muted: #b9b2aa;
+        --accent: #f59e0b; --line: #f4f1ea25;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0 auto; max-width: 1110px; padding: 0 5vw 70px;
+      background: var(--paper); color: var(--ink); overflow-wrap: anywhere;
+      font: 16px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    header, .brand, .language, footer, h2, nav a { display: flex; align-items: center; }
+    header {
+      justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 24px 0;
+      margin-bottom: 36px; border-bottom: 1px solid var(--line);
+    }
+    .brand { font-size: 29px; font-weight: 850; line-height: 1; }
+    .brand small {
+      border-left: 2px solid var(--accent); padding-left: 11px; margin-left: 12px;
+      font: 800 10px/1.3 -apple-system, BlinkMacSystemFont, sans-serif;
+      letter-spacing: .17em; color: var(--accent);
+    }
+    .language { border: 1px solid var(--line); background: var(--card); border-radius: 50px; padding: 4px; }
+    a { color: var(--accent); text-underline-offset: 4px; }
+    .language a {
+      padding: 6px 16px; color: var(--muted); font-size: 14px; font-weight: 600;
+      border-radius: 40px; text-decoration: none;
+    }
+    html[lang="zh-Hans"] a[href="#zh"], html[lang="en"] a[href="#en"] {
+      color: var(--card); background: var(--ink);
+    }
+    article { display: grid; grid-template-columns: minmax(205px, 29%) minmax(0, 1fr); gap: 4%; align-items: start; }
+    article + article { margin-top: 40px; }
+    html[lang="zh-Hans"].js #en, html[lang="en"].js #zh { display: none; }
+    .js article { margin-top: 0; }
+    aside { position: sticky; top: 30px; }
+    h1 { margin: 3px 0 10px; line-height: 1.23; font-size: clamp(32px, 3.2vw, 40px); letter-spacing: -.035em; }
+    .meta, code, nav a { font-size: 14px; color: var(--muted); }
+    nav { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); }
+    nav a { line-height: 1.4; padding: 11px 0; gap: 13px; text-decoration: none; font-weight: 500; }
+    nav a:hover, section:target h2, h2 span, nav span { color: var(--accent); }
+    h2 span, nav span { font: 500 13px/1.6 ui-monospace, monospace; }
+    .paper { border: 1px solid var(--line); border-radius: 24px; padding: 0 clamp(22px, 3.5vw, 44px); background: var(--card); }
+    .intro, section { padding: 28px 0; }
+    .intro { border-bottom: 1px dashed var(--line); color: var(--muted); }
+    .intro p:first-child { font-size: 20px; letter-spacing: -.01em; line-height: 1.6; color: var(--ink); font-weight: 650; }
+    .intro code { display: block; margin-top: 12px; font-size: 13px; }
+    section + section, footer { border-top: 1px solid var(--line); }
+    section { scroll-margin-top: 14px; }
+    h2 { gap: 12px; font-size: 21px; line-height: 1.4; margin: 0 0 15px; }
+    p { margin: 0; }
+    p + p { margin-top: 12px; }
+    footer { gap: 14px 22px; flex-wrap: wrap; padding: 21px 0; line-height: 1.5; font-size: 14px; }
+    footer a:last-child { color: var(--muted); margin-left: auto; }
+    @media (min-width: 1150px) { body { padding-inline: 50px; } }
+    @media (max-height: 680px) { aside { position: static; } }
+    @media (max-width: 800px) {
+      body { padding: 0 16px 30px; }
+      article { display: block; }
+      header { margin: 0 4px 22px; padding: 18px 0; }
+      .brand { font-size: 26px; }
+      .brand small { font-size: 9px; margin-left: 9px; padding-left: 9px; }
+      .language a { padding-inline: 12px; }
+      aside { position: static; margin: 0 5px 20px; }
+      nav { display: none; }
+      .paper { padding-inline: 20px; border-radius: 19px; }
+      .intro, section { padding: 21px 0; }
+      .intro p:first-child { font-size: 18px; }
+      h2 { font-size: 19px; }
+    }
+    @media print { aside { position: static; } article { display: block; } .language, nav { display: none; } h2 { break-after: avoid; } }
+  </style>
+</head>
+<body id="top">
+  <header>
+    <div class="brand">影见<small>CINEMA<br>JOURNAL</small></div>
+    <div class="language" aria-label="Language"><a href="#zh" lang="zh-Hans">中文</a><a href="#en" lang="en">English</a></div>
+  </header>
+  <main>
+    <article lang="zh-Hans" id="zh">
+      <aside>
+        <h1>隐私政策</h1>
+        <div class="meta">Android · 2026 年 12 月 23 日生效</div>
+        <nav aria-label="目录"><a href="#zh-1"><span>01</span>本机片库与凭据</a><a href="#zh-2"><span>02</span>票根图片与本机识别</a><a href="#zh-3"><span>03</span>云端识票由你选择</a><a href="#zh-4"><span>04</span>可选的 WebDAV 同步</a><a href="#zh-5"><span>05</span>海报、评分与地图</a><a href="#zh-6"><span>06</span>备份、导入与分享</a><a href="#zh-7"><span>07</span>保留与删除</a><a href="#zh-8"><span>08</span>政策更新与联系</a></nav>
+      </aside>
+      <div class="paper">
+        <div class="intro">
+          <p>影见的片库保存在你的设备上。记录观影无需注册，可以离线使用。只有你同意发送这张票，云端识票服务才会收到它。</p>
+          <p>适用于影见 Android 版 0.2.1 起。开发者 BeetMan 不运营片库服务器，不出售个人数据，也不在应用内投放广告。</p>
+          <code>app.yingjian.android</code>
+        </div>
+        <section id="zh-1"><h2><span>01</span>本机片库与凭据</h2><p>影见在应用私有空间保存你填写或导入的片名、日期、影院、影厅、座位、票价、备注等记录，以及海报匹配、影院校正、识票别名和偏好，用来展示片库、检索和统计。</p><p>WebDAV 登录凭据、同步口令和服务密钥由 Android Keystore 和 Tink 加密保存。片库和票根图片以普通文件保存在应用私有空间，请使用设备锁保护它们。</p></section><section id="zh-2"><h2><span>02</span>票根图片与本机识别</h2><p>拍照时才会申请相机权限。你可以用系统选择器选图、主动粘贴剪贴板图片，或从其他应用分享图片到影见。影见不要求读取整个相册。等候处理的图片暂存在本机缓存。</p><p>默认使用 Google ML Kit 在设备上识别文字和条码。票面图片和识别出的文字不会因本机识别发送给 Google。为诊断和使用分析，ML Kit 会收集设备型号、系统和应用版本、安装实例标识、图片格式与尺寸、输入输出大小、功能事件、耗时和错误码等信息。</p><p>保存记录时默认在本机留一份票根图片。核对时可关闭留档，之后也可以在编辑页移除。留档图片不参与 WebDAV 同步和文件备份。</p></section><section id="zh-3"><h2><span>03</span>云端识票由你选择</h2><p>在「设置 → 识别方式」选择云端 AI 后，每次发送前，影见都会显示接收方。你可以只在本机识别。对从其他应用分享的票根也一样。</p><p>同意发送后，所选服务会收到用于识票的图片副本、票面文字、当天日期、模型名称与请求指令，以及用于验证身份的 API Key。接收方为你选择的 DeepSeek、Kimi、通义、火山方舟、Gemini、OpenAI 或自定义服务。用历史记录和别名核对结果在本机完成。</p><p>影见会遮住检测到的条码和二维码，处理出错时只在本机识别。漏检的票码、订单号、姓名或电话仍可能出现在图片或文字中。敏感票根请选「仅本机识别」。检查识票 Key 会联系相应服务查询模型，不发送票根。</p></section><section id="zh-4"><h2><span>04</span>可选的 WebDAV 同步</h2><p>配置后，影见用你提供的用户名和密码直接登录指定服务器。手动同步时，或开启自动同步后在启动、回到前台和记录变动时，影见会交换加密片库。服务器能看到账号、文件路径、大小和请求时间。</p><p>记录、删除标记、海报匹配和影院校正在设备上使用 PBKDF2-HMAC-SHA256 和 AES-256-GCM 加密。同步口令只用于本机加解密。WebDAV 登录密码和识票 Key 不写入同步文件。</p><p>TMDB 和 OMDb 的 Key 仅在开启密钥同步时加入加密片库。关闭开关会保留服务器已有的密钥。要同步清除，请在开关开启时清空对应 Key、保存并完成同步。</p></section><section id="zh-5"><h2><span>05</span>海报、评分与地图</h2><p>配置 TMDB Key 后，影见可自动用片名和年份匹配海报，并用影片编号查询资料。配置 OMDb Key 后可用 IMDb 编号查评分。查询与密钥检查会把相应 Key 发送给对应服务。已匹配的海报会按图片路径从 TMDB 加载，包括从备份恢复的海报。</p><p>城市总览使用本地底图。打开城市或校正影院时，Photon（Komoot）可收到城市、影院名、搜索词和用于限定搜索范围的坐标。街道图向 OpenStreetMap 请求可见区域的地图瓦片。这些请求可能反映你查看的地点。影见不申请设备定位权限。</p><p>影见通过 HTTPS 访问外部服务，设备本机的回环地址也支持 HTTP。网络和 Wi-Fi 状态权限供组件判断连接情况。在线服务可看到 IP 地址等请求信息。打开豆瓣、IMDb 等外部链接时，浏览器或对应应用会收到搜索词或影片编号。</p></section><section id="zh-6"><h2><span>06</span>备份、导入与分享</h2><p>导出的 JSON、CSV 和完整备份均未加密。完整备份还含海报匹配、删除标记、影院校正、偏好、识票配置以及已填写的明文 TMDB 和 OMDb Key。它不含 WebDAV 密码、同步口令、识票 Key 或留档图片。请只保存到可信位置。</p><p>只导入可信文件。恢复的设置和密钥可能触发影片查询，记录和已开启同步的密钥可能在下次同步时发送到你的网盘。保存或分享票根、年报时，你选择的位置或应用可获得图片。分享前请检查座位、价格与备注等内容。</p></section><section id="zh-7"><h2><span>07</span>保留与删除</h2><p>你可以编辑或删除记录和留档图片。为避免已删除的记录再次出现，片库会保留记录编号和删除时间。删除记录后，缓存、别名和已保存的影院位置可能仍在本机。</p><p>清除系统设置中的应用缓存可移除临时文件。清除应用存储空间或卸载会删除本机片库、凭据和留档图片。操作前请保留需要的内容，特别是备份不含的票根图片。</p><p>清除本机数据不会删除网盘快照、其他设备副本、导出文件或已经分享的图片。如需彻底清除，请停用各端同步，分别删除这些副本。第三方服务的保存期限与删除方式遵循各自政策，请向相应服务申请删除。</p></section><section id="zh-8"><h2><span>08</span>政策更新与联系</h2><p>数据处理方式发生变化时，我们会更新本页和生效日期。通过下方 GitHub Issues 联系开发者时，请注明「影见 Android」。问题区公开可见，请勿上传票根、备份、个人信息、网盘地址、口令或密钥。</p></section>
+        <footer><a href="https://github.com/Cinema-Journal-App/cinema-journal-web/issues" rel="noreferrer">前往 GitHub Issues ↗</a><a href="https://developers.google.com/ml-kit/android-data-disclosure" rel="noreferrer">查看 Google 的 ML Kit 数据说明 ↗</a><a href="#top">回到顶部 ↑</a></footer>
+      </div>
+    </article>
+    <article lang="en" id="en">
+      <aside>
+        <h1>Privacy Policy</h1>
+        <div class="meta">Android · Effective December 23, 2026</div>
+        <nav aria-label="On this page"><a href="#en-1"><span>01</span>Your journal and credentials</a><a href="#en-2"><span>02</span>Ticket images and on-device recognition</a><a href="#en-3"><span>03</span>Optional cloud recognition</a><a href="#en-4"><span>04</span>Optional WebDAV sync</a><a href="#en-5"><span>05</span>Posters, ratings and maps</a><a href="#en-6"><span>06</span>Backups, imports and sharing</a><a href="#en-7"><span>07</span>Retention and deletion</a><a href="#en-8"><span>08</span>Updates and contact</a></nav>
+      </aside>
+      <div class="paper">
+        <div class="intro">
+          <p>Your journal stays on your device. You can log movies offline without an account. A cloud reader receives a ticket only when you approve sending that ticket.</p>
+          <p>This policy covers Cinema Journal (影见) for Android from version 0.2.1. The developer, BeetMan, runs no journal server, does not sell personal data and shows no in-app ads.</p>
+          <code>app.yingjian.android</code>
+        </div>
+        <section id="en-1"><h2><span>01</span>Your journal and credentials</h2><p>The app keeps entries you add or import in its private storage. These include titles, dates, cinemas, screens, seats, prices and notes. Poster matches, cinema corrections, ticket aliases and preferences help display, search and summarize your journal.</p><p>Android Keystore and Tink protect saved WebDAV credentials, your sync passphrase and service keys with encryption. The journal and ticket images are ordinary files in private app storage. Protect them with a device lock.</p></section><section id="en-2"><h2><span>02</span>Ticket images and on-device recognition</h2><p>The app requests camera access when you take a photo. You can select an image with the system picker, paste an image or share one from another app. The app does not request access to your entire photo library. Images awaiting processing are cached locally.</p><p>Google ML Kit reads text and barcodes on your device by default. On-device recognition does not send ticket images or recognized text to Google. For diagnostics and usage analytics, ML Kit collects details such as device model, OS and app versions, a per-installation identifier, image format and resolution, input and output sizes, feature events, processing time and error codes.</p><p>Saving an entry keeps a local copy of the ticket image by default. You can turn this off during review or remove the image later by editing the entry. WebDAV sync and backup files exclude these images.</p></section><section id="en-3"><h2><span>03</span>Optional cloud recognition</h2><p>If you select cloud recognition in Settings, the app names the recipient before each upload. You can choose on-device recognition instead. This also applies to tickets shared from other apps.</p><p>With your approval, your provider receives a copy of the image, ticket text, today’s date, the model name and instructions to read your ticket, plus your API key for authentication. You choose DeepSeek, Kimi, Qwen, Volcengine Ark, Gemini, OpenAI or a custom service. Matching results against your history and aliases happens on your device.</p><p>The app masks detected barcodes and QR codes. If masking fails, recognition stays local. Missed codes, order numbers, names and phone numbers may remain visible in the image or text. Choose on-device recognition for sensitive tickets. Checking a reader key requests a model list from your provider without sending a ticket.</p></section><section id="en-4"><h2><span>04</span>Optional WebDAV sync</h2><p>The app uses your username and password to connect directly to your server. It exchanges an encrypted journal when you sync manually or, with automatic sync enabled, on launch, on return to the foreground and after changes. The server sees the account, file path, size and request times.</p><p>The app uses PBKDF2-HMAC-SHA256 and AES-256-GCM on your device to protect records, deletion markers, poster matches and cinema corrections. Your passphrase stays on your device. The sync file excludes your WebDAV password and cloud reader keys.</p><p>TMDB and OMDb keys are included in the encrypted journal only if you enable key sync. Turning it off leaves existing keys on the server. To sync a removal, clear the key with key sync enabled, save and complete a sync.</p></section><section id="en-5"><h2><span>05</span>Posters, ratings and maps</h2><p>With a TMDB key, the app can automatically search by movie title and year and request details by movie ID. With an OMDb key it can request ratings by IMDb ID. Lookups and key checks send the relevant key to that provider. Matched posters, including those restored from backups, load from TMDB by image path.</p><p>The city overview uses a local map. When you open a city or correct a cinema, Photon (Komoot) may receive city and cinema names, search terms and coordinates to narrow the search. Street maps request tiles for the visible area from OpenStreetMap. These requests may reveal the places you view. The app does not request device location permission.</p><p>The app connects to external services over HTTPS. Local loopback addresses also support HTTP. Components use network and Wi-Fi state permissions to check connectivity. Online services can see request information such as your IP address. When you follow links to sites such as Douban or IMDb, your browser or the other app receives the search term or movie ID.</p></section><section id="en-6"><h2><span>06</span>Backups, imports and sharing</h2><p>JSON, CSV and full backups are unencrypted. Full backups also include poster matches, deletion markers, cinema corrections, preferences, reader settings and any saved TMDB and OMDb keys in plain text. They exclude your WebDAV password, sync passphrase, reader keys and archived images. Save files in a trusted location.</p><p>Only import files you trust. Restoring settings and keys can trigger movie lookups. The next sync may send records and keys enabled for sync to your server. When you save or share a ticket or a year in review, your chosen destination receives the image. Check details like seats, prices and notes before sharing.</p></section><section id="en-7"><h2><span>07</span>Retention and deletion</h2><p>You can edit or remove entries and archived images. To keep deleted records from reappearing, the journal retains record IDs and deletion times. Cached files, aliases and saved cinema locations may remain on the device after an entry is deleted.</p><p>Clear the app cache in Android settings to remove temporary files. Clearing app storage or uninstalling removes the local journal, credentials and ticket images. Save anything you wish to keep first, especially ticket images excluded from backups.</p><p>Clearing local data leaves server snapshots, copies on other devices, exports and shared images intact. To remove those, turn off sync on all devices and delete each copy separately. Providers apply their own retention and deletion policies. Contact them directly to request deletion.</p></section><section id="en-8"><h2><span>08</span>Updates and contact</h2><p>We update this page and its effective date when our data practices change. To contact the developer, mention Cinema Journal for Android in the GitHub Issues link below. Issues are public. Never post tickets, backups, personal information, server addresses, passwords or keys.</p></section>
+        <footer><a href="https://github.com/Cinema-Journal-App/cinema-journal-web/issues" rel="noreferrer">Contact us on GitHub Issues ↗</a><a href="https://developers.google.com/ml-kit/android-data-disclosure" rel="noreferrer">Read Google’s ML Kit data disclosures ↗</a><a href="#top">Back to top ↑</a></footer>
+      </div>
+    </article>
+  </main>
+  <script>
+    const root = document.documentElement
+    function selectLanguage() {
+      const hash = location.hash
+      if (hash.startsWith('#en')) root.lang = 'en'
+      if (hash.startsWith('#zh')) root.lang = 'zh-Hans'
+      if (hash === '#en' || hash === '#zh') window.scrollTo(0, 0)
+      document.title = root.lang === 'en' ? 'Privacy Policy · Cinema Journal for Android' : '隐私政策 · 影见 Android'
+    }
+    root.classList.add('js')
+    selectLanguage()
+    window.addEventListener('hashchange', selectLanguage)
+  </script>
+</body>
+</html>

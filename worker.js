@@ -19,8 +19,9 @@ export default {
       return handleDavProxy(request, env)
     }
     // 隐私政策静态页：构造不带 Sec-Fetch-Mode: navigate 的内部请求，避免被 SPA 回退拦成 index.html
-    if (url.pathname === '/privacy' || url.pathname === '/privacy/' || url.pathname === '/privacy.html') {
-      return env.ASSETS.fetch(new Request(new URL('/privacy', url.origin)))
+    const policy = url.pathname.match(/^\/(privacy(?:-android)?)(?:\/|\.html)?$/)
+    if (policy) {
+      return env.ASSETS.fetch(new Request(new URL('/' + policy[1], url.origin)))
     }
     const res = await env.ASSETS.fetch(new Request(url.toString(), request))
     // Assets 对 .html 等路径会返回根相对跳转（如 /privacy），补回子路径前缀避免跳出 /movie
