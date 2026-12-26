@@ -7,6 +7,7 @@
 <h1 align="center">影见 · Cinema Journal for Web</h1>
 <p align="center"><em>A local-first cinema journal for browsers, macOS and Windows.</em></p>
 <p align="center">
+  <a href="https://beetya.ng/cinemajournal">官网</a> ·
   <a href="https://github.com/Cinema-Journal-App">全平台</a> ·
   <a href="https://beetya.ng/movie/">打开网页版</a> ·
   <a href="docs/guide.md#部署">部署与配置</a> ·
