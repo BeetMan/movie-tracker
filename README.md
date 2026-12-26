@@ -22,9 +22,9 @@
 打开[在线演示](https://beetya.ng/movie/)，从一张票根开始整理观影记录。用表格批量补录，按片名、影院或制式查找，再到统计页看看最常去的影院、重看的电影和一年里的观影花费。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/web-overview.png" width="100%" alt="网页版统计概览，展示年度趋势、制式分布与各币种花费">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/web-posters.webp" width="100%" alt="观影数据库的六列海报墙，《雾港来信》的海报右上角标着「2 刷」">
 </p>
-<p align="center"><sub>统计概览 · 36 场示例数据</sub></p>
+<p align="center"><sub>海报墙 · 16 场观影，15 部电影</sub></p>
 
 ## 本地运行
 
